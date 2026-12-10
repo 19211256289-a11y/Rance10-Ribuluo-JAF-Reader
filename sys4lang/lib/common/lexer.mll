@@ -1,0 +1,275 @@
+(* Copyright (C) 2021 Nunuhara Cabbage <nunuhara@haniwa.technology>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, see <http://gnu.org/licenses/>.
+ *)
+
+{
+open Base
+open Parser
+
+exception Error
+
+(* Unquote & splice string literals or messages *)
+let unquote quote s =
+  let buf = Buffer.create (String.length s) in
+  let rec loop i in_text =
+    if i < String.length s then
+      match String.get s i with
+      | c when Char.equal c quote ->
+          loop (i+1) (not in_text)
+      | '\\' ->
+          let c = match String.get s (i+1) with
+          | 'r' -> '\r'
+          | 'n' -> '\n'
+          | 't' -> '\t'
+          (* TODO: warn about invalid escape sequences *)
+          | a   -> a
+          in
+          Buffer.add_char buf c;
+          loop (i+2) in_text
+      | c ->
+          if in_text then Buffer.add_char buf c;
+          loop (i+1) in_text
+  in
+  loop 0 false;
+  Buffer.contents buf
+
+let process_string = unquote '"'
+
+(* In AIN v11+, the name of a template instance such as `SASPair<string, float>`
+   or `DG_Func<int, void>` is an ordinary name in the AIN tables. When an
+   identifier is immediately followed (no blank) by a balanced `<...>` group
+   that holds only type-name characters, the whole thing is one identifier.
+   A comparison needs a blank before `<` (`a < b`) to stay a comparison if a
+   matching `>` follows on the same line with only names between. *)
+let template_suffix (lexbuf : Lexing.lexbuf) =
+  let buf = lexbuf.lex_buffer in
+  let len = lexbuf.lex_buffer_len in
+  let start = lexbuf.lex_curr_pos in
+  if start >= len || not (Char.equal (Bytes.get buf start) '<') then ""
+  else
+    let rec scan i depth =
+      if i >= len then None
+      else
+        match Bytes.get buf i with
+        | '<' -> scan (i + 1) (depth + 1)
+        | '>' -> if depth = 1 then Some (i + 1) else scan (i + 1) (depth - 1)
+        | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | ':' | ',' | ' ' ->
+            scan (i + 1) depth
+        | c when Char.to_int c >= 0x80 -> scan (i + 1) depth
+        | _ -> None
+    in
+    match scan start 0 with
+    | Some stop when stop > start + 2 ->
+        let n = stop - start in
+        lexbuf.lex_curr_pos <- stop;
+        lexbuf.lex_curr_p <-
+          { lexbuf.lex_curr_p with pos_cnum = lexbuf.lex_curr_p.pos_cnum + n };
+        Bytes.To_string.sub buf ~pos:start ~len:n
+    | _ -> ""
+let process_message = unquote '\''
+
+(* `option<T>`: the `<` right after the keyword is a bracket, not the start
+   of a generated name such as `<Prop>`. *)
+let option_lt = ref false
+
+let keyword_table = Hashtbl.create (module String)
+let () =
+  List.iter ~f:(fun (kwd, tok) -> Hashtbl.add_exn keyword_table ~key:kwd ~data:tok)
+            [ "void",         VOID;
+              "int",          INT;
+              "lint",         LINT;
+              "float",        FLOAT;
+              "bool",         BOOL;
+              "string",       STRING;
+              "hll_param",    HLL_PARAM;
+              "hll_func",     HLL_FUNC;
+              "hll_delegate", HLL_DELEGATE;
+              "if",           IF;
+              "else",         ELSE;
+              "while",        WHILE;
+              "do",           DO;
+              "for",          FOR;
+              "switch",       SWITCH;
+              "case",         CASE;
+              "default",      DEFAULT;
+              "goto",         GOTO;
+              "continue",     CONTINUE;
+              "break",        BREAK;
+              "return",       RETURN;
+              "jump",         JUMP;
+              "jumps",        JUMPS;
+              "assert",       ASSERT;
+              "NULL",         NULL;
+              "this",         THIS;
+              "new",          NEW;
+              "const",        CONST;
+              "ref",          REF;
+              "array",        ARRAY;
+              "wrap",         WRAP;
+              "functype",     FUNCTYPE;
+              "delegate",     DELEGATE;
+              "struct",       STRUCT;
+              "class",        CLASS;
+              "private",      PRIVATE;
+              "public",       PUBLIC;
+              "enum",         ENUM;
+              "interface",    INTERFACE;
+              "implements",   IMPLEMENTS;
+              "foreach",      FOREACH;
+              "foreach_r",    FOREACH_R;
+              "hll_func2",    HLL_FUNC2;
+              "option",       OPTION;
+              "__FILE__",     FILE_MACRO;
+              "__LINE__",     LINE_MACRO;
+              "__DATE__",     DATE_MACRO;
+              "__TIME__",     TIME_MACRO;
+              "globalgroup",  GLOBALGROUP;
+              "unknown_functype", UNKNOWN_FUNCTYPE;
+              "unknown_delegate", UNKNOWN_DELEGATE;
+            ]
+}
+
+let u  = ['\x80'-'\xbf']
+let u2 = ['\xc2'-'\xdf']
+let u3 = ['\xe0'-'\xef']
+let u4 = ['\xf0'-'\xf4']
+
+let uch = u2 u | u3 u u | u4 u u u
+
+let b  = ['0' '1']
+let bp = '0' ['b' 'B']
+let o  = ['0'-'7']
+let op = '0' ['o' 'O']
+let d  = ['0'-'9']
+let h  = ['a'-'f' 'A'-'F' '0'-'9']
+let hp = '0' ['x' 'X']
+let l  = ['a'-'z' 'A'-'Z' '_'] | uch
+let a  = ['a'-'z' 'A'-'Z' '_' '0'-'9'] | uch
+let e  = ['E' 'e'] ['+' '-']? d+
+let p  = ['P' 'p'] ['+' '-']? d+
+let es = '\\' ( ['\'' '"' '?' '\\' 'a' 'b' 'f' 'n' 'r' 't' 'v'] | 'x' h+ )
+let ws = [' ' '\t']
+let sc = [^ '\\' '\n' '"'] | es
+let mc = [^ '\\' '\n' '\''] | es
+
+rule token = parse
+    [' ' '\t' '\r']         { token lexbuf } (* skip blanks *)
+  | "//" [^ '\n']*          { token lexbuf }
+  | "/*"                    { block_comment lexbuf }
+  | ['\n' ]                 { Lexing.new_line lexbuf; token lexbuf }
+  | d+ as n                 { I_CONSTANT(Int.of_string n) }
+  | (bp b+) as n            { I_CONSTANT(Int.of_string n) }
+  | (op o+) as n            { I_CONSTANT(Int.of_string n) }
+  | (hp h+) as n            { I_CONSTANT(Int.of_string n) }
+  | (d+ e) as n             { F_CONSTANT(Float.of_string n) }
+  | (d* '.' d+ e?) as n     { F_CONSTANT(Float.of_string n) }
+  | (d+ '.' e?) as n        { F_CONSTANT(Float.of_string n) }
+  | (hp h+ p) as n          { F_CONSTANT(Float.of_string n) }
+  | (hp h* '.' h+ p) as n   { F_CONSTANT(Float.of_string n) }
+  | (hp h+ '.' p) as n      { F_CONSTANT(Float.of_string n) }
+  | ("'" mc* "'") as s      { C_CONSTANT(process_message s) }
+  | ('"' sc* '"' ws*)+ as s { S_CONSTANT(process_string s) }
+  | '+'                     { PLUS }
+  | '-'                     { MINUS }
+  | '*'                     { TIMES }
+  | '/'                     { DIV }
+  | '%'                     { MOD }
+  | "<<"                    { LSHIFT }
+  | ">>"                    { RSHIFT }
+  | '&'                     { BITAND }
+  | '|'                     { BITOR }
+  | '^'                     { BITXOR }
+  | "&&"                    { AND }
+  | "||"                    { OR }
+  | '<'                     { option_lt := false; LT }
+  | '>'                     { GT }
+  | "<="                    { LTE }
+  | ">="                    { GTE }
+  | "=="                    { EQUAL }
+  | "!="                    { NEQUAL }
+  | "==="                   { REF_EQUAL }
+  | "!=="                   { REF_NEQUAL }
+  | "++"                    { INC }
+  | "--"                    { DEC }
+  | '~'                     { BITNOT }
+  | '!'                     { LOGNOT }
+  | '('                     { LPAREN }
+  | ')'                     { RPAREN }
+  | '['                     { LBRACKET }
+  | ']'                     { RBRACKET }
+  | '{'                     { LBRACE }
+  | '}'                     { RBRACE }
+  | "??"                    { QQ }
+  | "?."                    { QDOT }
+  | "??."                   { QDOT } (* sys4dc prints a nested option this way *)
+  | '?'                     { QUESTION }
+  | '='                     { ASSIGN }
+  | "+="                    { PLUSASSIGN }
+  | "-="                    { MINUSASSIGN }
+  | "*="                    { TIMESASSIGN }
+  | "/="                    { DIVIDEASSIGN }
+  | "%="                    { MODULOASSIGN }
+  | "|="                    { ORASSIGN }
+  | "^="                    { XORASSIGN }
+  | "&="                    { ANDASSIGN }
+  | "<<="                   { LSHIFTASSIGN }
+  | ">>="                   { RSHIFTASSIGN }
+  | "<-"                    { REFASSIGN }
+  | "=>"                    { FATARROW }
+  | "<=>"                   { SWAP }
+  | '.'                     { DOT }
+  | ','                     { COMMA }
+  | ':'                     { COLON }
+  | "::"                    { COCO }
+  | ';'                     { SEMICOLON }
+  | '@'                     { AT }
+  | '#'                     { HASH }
+  (* Names that the AIN v11+ compiler generates: `<Prop>` is the backing field
+     of an auto-property, `<0>` is an unnamed lambda parameter, and
+     `<dummy : ...>` is a temporary. *)
+  | ('<' a+ '>') as s       {
+                              if !option_lt then (
+                                option_lt := false;
+                                lexbuf.lex_curr_pos <- lexbuf.lex_start_pos + 1;
+                                lexbuf.lex_curr_p <-
+                                  { lexbuf.lex_curr_p with
+                                    pos_cnum = lexbuf.lex_start_p.pos_cnum + 1 };
+                                LT)
+                              else IDENTIFIER(s)
+                            }
+  | ("<dummy : " [^ '>' '\n']* '>') as s { IDENTIFIER(s) }
+  | ("<lambda : " [^ '\n']* ")>") as s { IDENTIFIER(s) }
+  (* `this.2()` calls the array initializer of the class. *)
+  | "this." (d+ as n)       { THIS_NUMBERED(n) }
+  | (l a*) as s             {
+                              match Hashtbl.find keyword_table s with
+                              | Some OPTION ->
+                                  option_lt :=
+                                    lexbuf.lex_curr_pos < lexbuf.lex_buffer_len
+                                    && Char.equal
+                                         (Bytes.get lexbuf.lex_buffer lexbuf.lex_curr_pos)
+                                         '<';
+                                  OPTION
+                              | Some kw -> kw
+                              | None -> IDENTIFIER(s ^ template_suffix lexbuf)
+                            }
+  | _                       { raise Error }
+  | eof                     { EOF }
+
+and block_comment = parse
+    "*/"      { token lexbuf }
+  | [^ '\n']  { block_comment lexbuf }
+  | ['\n']    { Lexing.new_line lexbuf; block_comment lexbuf }
+  | eof       { raise Error }

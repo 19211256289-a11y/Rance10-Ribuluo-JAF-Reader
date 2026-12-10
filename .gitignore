@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# OCaml / dune build artifacts
+sys4lang/_build/
+sys4lang/.merlin
+
+# Local runtime state & game files (NEVER commit game assets)
+jaf-editor/work/
+jaf-editor/patches/
+jaf-editor/build/
+jaf-editor/backup/
+jaf-editor/bin/*.exe
+jaf-editor/bin/*.dll
+alice-tools-0.10.0/
+*.ain
+*.jam
+*.ex
+*.afa
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

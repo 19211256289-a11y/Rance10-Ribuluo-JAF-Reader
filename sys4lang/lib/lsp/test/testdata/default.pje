@@ -1,0 +1,8 @@
+Encoding = "UTF-8"
+Source = {
+    "src\classes.jaf",
+    "src\globals.jaf",
+    "src\hover.jaf",
+    "src\definition.jaf",
+    "src\references.jaf",
+}

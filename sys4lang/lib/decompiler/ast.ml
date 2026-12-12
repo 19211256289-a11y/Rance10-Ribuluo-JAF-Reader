@@ -90,6 +90,7 @@ and expr =
       rhs : expr;
     }
   | InterfaceCast of int * expr
+  | EnumCast of int * expr
 [@@deriving show { with_path = false }]
 
 type label =
@@ -248,6 +249,7 @@ let subst expr e1 e2 =
       | PropertySet r ->
           PropertySet { r with obj = rec_expr r.obj; rhs = rec_expr r.rhs }
       | InterfaceCast (struc, e) -> InterfaceCast (struc, rec_expr e)
+      | EnumCast (eno, e) -> EnumCast (eno, rec_expr e)
   and rec_lvalue = function
     | NullPlace -> NullPlace
     | Var _ as lval -> lval
@@ -306,6 +308,7 @@ let map_expr stmt ~f =
     | PropertySet r ->
         PropertySet { r with obj = rec_expr r.obj; rhs = rec_expr r.rhs } |> f
     | InterfaceCast (struc, e) -> InterfaceCast (struc, rec_expr e) |> f
+    | EnumCast (eno, e) -> EnumCast (eno, rec_expr e) |> f
   and rec_lvalue = function
     | NullPlace -> NullPlace
     | Var _ as lval -> lval
@@ -411,6 +414,7 @@ let walk_expr ?(expr_cb = fun _ -> ()) ?(lvalue_cb = fun _ -> ()) =
         rec_expr r.obj;
         rec_expr r.rhs
     | InterfaceCast (_, e) -> rec_expr e
+    | EnumCast (_, e) -> rec_expr e
   and rec_lvalue lval =
     lvalue_cb lval;
     match lval with
@@ -562,7 +566,8 @@ let subst_first expr (pairs : (expr * expr) list) =
               let obj = rec_expr r.obj in
               let rhs = rec_expr r.rhs in
               PropertySet { r with obj; rhs }
-          | InterfaceCast (struc, e) -> InterfaceCast (struc, rec_expr e))
+          | InterfaceCast (struc, e) -> InterfaceCast (struc, rec_expr e)
+          | EnumCast (eno, e) -> EnumCast (eno, rec_expr e))
   and rec_lvalue = function
     | NullPlace -> NullPlace
     | Var _ as lval -> lval

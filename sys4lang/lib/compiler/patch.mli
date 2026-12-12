@@ -35,6 +35,7 @@ val apply :
   base:Ain.t ->
   pje:Pje.t ->
   sources:source list ->
+  source_ordinals:(string * int) list ->
   targets:string list ->
   globals:bool ->
   keep_crc:bool ->

@@ -1067,11 +1067,19 @@ let rec replace_delegate_calls acc = function
     :: { addr = addr2; txt = DG_CALL (dg_type', addr4); _ }
     :: { addr = addr3; txt = JUMP addr2' as jump_op; end_addr }
     :: rest
-    when dg_type = dg_type' && addr2 = addr2'
-         && addr4 = addr3 + Instructions.width jump_op ->
-      replace_delegate_calls
-        ({ addr = addr1; end_addr; txt = PSEUDO_DG_CALL dg_type } :: acc)
-        rest
+    when dg_type = dg_type' && addr2 = addr2' ->
+      if addr4 = addr3 + Instructions.width jump_op then
+        replace_delegate_calls
+          ({ addr = addr1; end_addr; txt = PSEUDO_DG_CALL dg_type } :: acc)
+          rest
+      else
+        (* Hand-written bytecode may jump from DG_CALL directly to an exit/target
+           other than the immediately following instruction. *)
+        replace_delegate_calls
+          ({ addr = addr3; end_addr; txt = JUMP addr4 }
+          :: { addr = addr1; end_addr = addr3; txt = PSEUDO_DG_CALL dg_type }
+          :: acc)
+          rest
   | insn :: rest -> replace_delegate_calls (insn :: acc) rest
   | [] -> List.rev acc
 

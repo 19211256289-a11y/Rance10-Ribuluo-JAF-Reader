@@ -59,6 +59,7 @@ type table_sizes = {
   nr_structs : int;
   nr_functypes : int;
   nr_delegates : int;
+  nr_enums : int;
 }
 
 let table_sizes ain =
@@ -68,6 +69,7 @@ let table_sizes ain =
     nr_structs = Ain.nr_structs ain;
     nr_functypes = Ain.nr_functypes ain;
     nr_delegates = Ain.nr_delegates ain;
+    nr_enums = Ain.nr_enums ain;
   }
 
 (* Adds the entries for the numbers that are not in the table. *)
@@ -113,12 +115,14 @@ let jaf_to_ain_struct j_s (a_s : Ain.Struct.t) =
       | _ -> None)
     |> List.concat |> jaf_to_ain_variables
   in
-  let is_ctor = function Constructor _ -> true | _ -> false in
+  let is_default_ctor = function
+    | Constructor ctor -> List.is_empty ctor.params
+    | _ -> false
+  in
   let constructor =
-    match List.find j_s.decls ~f:is_ctor with
+    match List.find j_s.decls ~f:is_default_ctor with
     (* only a constructor without parameters (Patch: the original compiler) *)
-    | Some (Constructor ctor) when List.is_empty ctor.params ->
-        Option.value_exn ctor.index
+    | Some (Constructor ctor) -> Option.value_exn ctor.index
     | _ -> -1
   in
   let is_dtor = function Destructor _ -> true | _ -> false in
@@ -168,10 +172,11 @@ let set_function_index ctx (f : fundecl) index =
   | _ -> ()
 
 let check_methods_defined ctx (s : structdecl) =
-  let has_index f =
-    Option.exists
-      (find_function ctx (mangled_name f))
-      ~f:(fun f -> Option.is_some f.index)
+  let has_index (f : fundecl) =
+    Option.is_some f.index
+    || Option.exists
+         (find_function ctx (mangled_name f))
+         ~f:(fun f -> Option.is_some f.index)
   in
   List.iter s.decls ~f:(function
     | Method f | Constructor f | Destructor f ->
@@ -294,6 +299,8 @@ let layout ?allocator ctx decls =
       (Ain.add_functype ctx.ain name).index);
   add_type_entries ctx.delegate_numbers base.nr_delegates (fun name ->
       (Ain.add_delegate ctx.ain name).index);
+  if Ain.version ctx.ain >= 12 then
+    add_type_entries ctx.enum_numbers base.nr_enums (Ain.add_enum ctx.ain);
   (new index_visitor ctx allocator base)#visit_toplevel decls;
   let is_new (f : fundecl) nr_entries =
     Option.value_exn f.index >= nr_entries

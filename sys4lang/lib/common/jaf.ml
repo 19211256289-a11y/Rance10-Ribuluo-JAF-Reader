@@ -492,6 +492,7 @@ type context = {
   struct_numbers : numbering;
   functype_numbers : numbering;
   delegate_numbers : numbering;
+  enum_numbers : numbering;
   (* Maps a mangled name to its overloads. *)
   functions : (string, function_entry list) Hashtbl.t;
   functypes : (string, fundecl) Hashtbl.t;
@@ -1088,6 +1089,7 @@ let create_context ?(constants : variable list = [])
     struct_numbers = new_numbering ();
     functype_numbers = new_numbering ();
     delegate_numbers = new_numbering ();
+    enum_numbers = new_numbering ();
     functions = Hashtbl.create (module String);
     functypes = Hashtbl.create (module String);
     delegates = Hashtbl.create (module String);

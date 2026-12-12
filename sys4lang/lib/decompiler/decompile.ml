@@ -621,6 +621,9 @@ let analyze_initializer_function stmt vars =
       }
       when Ain.ain.vers >= 12 ->
         Stdlib.Hashtbl.add h_initvals v e
+    | { txt = Expression (Call (Function f, [])); _ }
+      when String.is_prefix f.name ~prefix:"__sys4c_patch_global_init_" ->
+        ()
     | stmt ->
         Printf.failwithf "unexpected statement in initializer function: %s"
           (Ast.show_statement stmt.txt)

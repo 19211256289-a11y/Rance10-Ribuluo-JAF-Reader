@@ -143,8 +143,8 @@ let relative_path ~from path =
   | Some p -> String.concat ~sep:"/" (Fpath.segs p)
   | None -> Fpath.to_string path
 
-let do_patch pje_file targets base_ain extra_sources globals keep_crc output
-    use_debug_info =
+let do_patch pje_file targets base_ain extra_sources source_ordinals globals
+    keep_crc output use_debug_info =
   let pje =
     handle_errors
       (fun () -> PjeLoader.load read_text_file pje_file)
@@ -237,9 +237,28 @@ let do_patch pje_file targets base_ain extra_sources globals keep_crc output
               CompileError.raise_message
                 (Printf.sprintf "Cannot load %s: %s" debug_info_path msg)
       in
+      let ordinal_by_abs = Hashtbl.create (module String) in
+      List.iter source_ordinals ~f:(fun spec ->
+          match String.rsplit2 spec ~on:'=' with
+          | None ->
+              CompileError.raise_message
+                ("Invalid --source-ordinal (expected FILE=N): " ^ spec)
+          | Some (file, n_str) -> (
+              match Stdlib.int_of_string_opt n_str with
+              | Some n when n >= 0 ->
+                  Hashtbl.set ordinal_by_abs ~key:(realpath file) ~data:n
+              | _ ->
+                  CompileError.raise_message
+                    ("Invalid ordinal in --source-ordinal: " ^ spec)));
+      let resolved_ordinals =
+        List.filter_map extra_sources ~f:(fun (src : Patch.source) ->
+            Option.map (Hashtbl.find ordinal_by_abs (realpath src.path))
+              ~f:(fun n -> (src.path, n)))
+      in
       Patch.apply ~base ~pje
         ~sources:(project_sources @ extra_sources)
-        ~targets ~globals ~keep_crc ~read_file ~debug_info;
+        ~source_ordinals:resolved_ordinals ~targets ~globals ~keep_crc
+        ~read_file ~debug_info;
       Ain.write_file base output;
       Option.iter debug_info ~f:(fun di ->
           DebugInfo.write_to_file di debug_info_path))
@@ -337,6 +356,15 @@ let cmd_patch =
     let doc = "A patch source file to apply. Can be repeated." in
     Arg.(value & opt_all string [] & info [ "source" ] ~docv:"FILE" ~doc)
   in
+  let source_ordinals =
+    let doc =
+      "Select the N-th identical-signature overload (0-based, e.g. const/non-const \
+       method twin) for a --source file, in FILE=N form. Can be repeated."
+    in
+    Arg.(
+      value & opt_all string []
+      & info [ "source-ordinal" ] ~docv:"FILE=N" ~doc)
+  in
   let globals =
     let doc =
       "Add new globals and global groups, and rebuild global initialization."
@@ -360,8 +388,8 @@ let cmd_patch =
   in
   Cmd.v info
     Term.(
-      const do_patch $ project $ targets $ base_ain $ sources $ globals
-      $ keep_crc $ output $ debug_info)
+      const do_patch $ project $ targets $ base_ain $ sources $ source_ordinals
+      $ globals $ keep_crc $ output $ debug_info)
 
 let cmd_check_syntax =
   let doc = "Parse every source file of a project (development aid)." in

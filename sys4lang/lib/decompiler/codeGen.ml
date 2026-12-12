@@ -472,6 +472,8 @@ class code_printer ?(print_addr = false) ?(dbginfo = create_debug_info ())
             rhs
       | InterfaceCast (sno, expr) ->
           bprintf out "%s(%a)" Ain.ain.strt.(sno).name (self#pr_expr 0) expr
+      | EnumCast (eno, expr) ->
+          bprintf out "%s(%a)" Ain.ain.enum.(eno) (self#pr_expr 0) expr
       | e ->
           eprintf "%s\n" (show_expr e);
           failwith "pr_expr: not implemented"
@@ -584,6 +586,8 @@ class code_printer ?(print_addr = false) ?(dbginfo = create_debug_info ())
        ordinary variable. *)
     method private pr_localdecl out (arg : Ain.Variable.t) =
       match arg.type_ with
+      | FatRef (Ref _ as t) when List.exists ref_locals ~f:(phys_equal arg) ->
+          bprintf out "%a %s" self#pr_type t (var_name arg)
       | FatRef t when List.exists ref_locals ~f:(phys_equal arg) ->
           bprintf out "ref %a %s" self#pr_type t (var_name arg)
       | FatRef t -> bprintf out "%a %s" self#pr_type t (var_name arg)
@@ -599,11 +603,17 @@ class code_printer ?(print_addr = false) ?(dbginfo = create_debug_info ())
          match Hashtbl.find caller_this func.func.id with
          | Some cls -> cls ^ "(this)"
          | None -> if as_lambda then this_text else "this");
-      Ast.walk func.body ~expr_cb:(function
-        | AssignOp (PSEUDO_REF_ASSIGN, Var (LocalPage, v), _)
-          when (match v.type_ with FatRef _ -> true | _ -> false) ->
-            ref_locals <- v :: ref_locals
-        | _ -> ());
+      Ast.walk func.body
+        ~stmt_cb:(function
+          | VarDecl (v, Some ((PSEUDO_REF_ASSIGN | R_ASSIGN), _))
+            when (match v.type_ with FatRef _ -> true | _ -> false) ->
+              ref_locals <- v :: ref_locals
+          | _ -> ())
+        ~expr_cb:(function
+          | AssignOp ((PSEUDO_REF_ASSIGN | R_ASSIGN), Var (LocalPage, v), _)
+            when (match v.type_ with FatRef _ -> true | _ -> false) ->
+              ref_locals <- v :: ref_locals
+          | _ -> ());
       let pr_label = function
         | Address label -> self#println "label%d:" label
         | CaseInt (_, k) -> self#println "case %ld:" k

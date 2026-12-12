@@ -470,7 +470,7 @@ class type_analyze_visitor ctx =
         && List.for_all (List.drop f.params nr_args) ~f:(fun p ->
             Option.is_some p.initval)
       in
-      let types_ok (f : fundecl) =
+      let types_ok ~exact_enum (f : fundecl) =
         List.for_all2_exn args (List.take f.params nr_args) ~f:(fun a p ->
             match a with
             | None -> true
@@ -499,6 +499,7 @@ class type_analyze_visitor ctx =
                     (* an array is not a function: `a.Erase(b)` is
                        Erase(ref array Src), not Erase(hll_func) *)
                     false
+                | HLLParam, _ | _, HLLParam when ctx.version >= 1100 -> true
                 | IFace (_, ino), Struct (_, sno) when ino >= 0 && sno >= 0 -> (
                     (* a class converts only to an interface that it
                        implements (the overloads `f(ITrophy)` and
@@ -509,6 +510,8 @@ class type_analyze_visitor ctx =
                           ~f:(fun (i : Ain.Struct.interface) ->
                             i.struct_type = ino)
                     | exception _ -> true)
+                | Enum (_, a), Enum (_, b) when exact_enum -> a = b
+                | (Enum _, _ | _, Enum _) when exact_enum -> false
                 | pt, at -> ( try type_equal pt at with _ -> false)))
       in
       (* The number of arguments that lose their fraction: a float value for
@@ -539,24 +542,28 @@ class type_analyze_visitor ctx =
       in
       match List.filter fs ~f:arity_ok with
       | [] -> None
-      | [ f ] when strict -> if types_ok f then Some f else None
+      | [ f ] when strict ->
+          if types_ok ~exact_enum:false f then Some f else None
       | [ f ] -> Some f
       | candidates -> (
-          match List.find candidates ~f:types_ok with
+          match List.find candidates ~f:(types_ok ~exact_enum:true) with
           | Some f -> Some f
           | None -> (
-              (* with conversions between numbers: the one that keeps the
-                 most fractions *)
-              let scored =
-                List.filter_map candidates ~f:(fun f ->
-                    Option.map (narrowing f) ~f:(fun n -> (n, f)))
-              in
-              match
-                List.min_elt scored ~compare:(fun (a, _) (b, _) ->
-                    Int.compare a b)
-              with
-              | Some (_, f) -> Some f
-              | None -> List.hd candidates))
+              match List.find candidates ~f:(types_ok ~exact_enum:false) with
+              | Some f -> Some f
+              | None -> (
+                  (* with conversions between numbers: the one that keeps the
+                     most fractions *)
+                  let scored =
+                    List.filter_map candidates ~f:(fun f ->
+                        Option.map (narrowing f) ~f:(fun n -> (n, f)))
+                  in
+                  match
+                    List.min_elt scored ~compare:(fun (a, _) (b, _) ->
+                        Int.compare a b)
+                  with
+                  | Some (_, f) -> Some f
+                  | None -> List.hd candidates)))
 
     method private type_call (expr : expression) (e : expression) args =
       let node = ASTExpression expr in
@@ -722,22 +729,31 @@ class type_analyze_visitor ctx =
       expr.node <- Call (e, args, call_type);
       expr.ty <- ty
 
-    (* A struct or an interface name that is not hidden by a variable or a
+    (* A struct, interface, or enum name that is not hidden by a variable or a
        function. *)
     method private type_of_name name =
-      match Hashtbl.find ctx.structs name with
-      | Some s when ctx.version >= 1100 -> (
-          match resolve ctx self#env name with
-          | UnresolvedName ->
-              Some
-                (if s.is_interface then IFace (name, s.index)
-                 else Struct (name, s.index))
-          | _ -> None)
-      | _ -> None
+      if ctx.version < 1100 then None
+      else
+        match Hashtbl.find ctx.structs name with
+        | Some s -> (
+            match resolve ctx self#env name with
+            | UnresolvedName ->
+                Some
+                  (if s.is_interface then IFace (name, s.index)
+                   else Struct (name, s.index))
+            | _ -> None)
+        | None -> (
+            match Hashtbl.find ctx.enums name with
+            | Some e -> (
+                match resolve ctx self#env name with
+                | UnresolvedName -> Some (Enum (e.enum_name, e.enum_index))
+                | _ -> None)
+            | None -> None)
 
-    (* AIN v11+: `T(e)` casts an object to the class or the interface T, and
-       `x = T(e)` declares x if it is not declared (sys4dc prints the pattern
-       `if ((x = T(e)) != NULL)` this way). *)
+    (* AIN v11+: `T(e)` casts an object to the class or the interface T (or
+       casts an integer/enum to the enum T), and `x = T(e)` declares x if it is
+       not declared (sys4dc prints the pattern `if ((x = T(e)) != NULL)` this
+       way). *)
     method private rewrite_casts (expr : expression) =
       let cast_type (e : expression) =
         match e.node with
@@ -753,7 +769,7 @@ class type_analyze_visitor ctx =
       | Assign
           (EqAssign, { node = Ident (name, UnresolvedIdent); loc; _ }, rhs) -> (
           match (cast_type rhs, resolve ctx self#env name) with
-          | Some t, UnresolvedName ->
+          | Some ((Struct _ | IFace _) as t), UnresolvedName ->
               self#env#push_var
                 {
                   name;

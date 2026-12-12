@@ -91,13 +91,42 @@ let global_initializer decls =
 (* The function "NULL", which is the entry 0 of the function table. *)
 let null_function () = { (make_function "NULL" []) with index = Some 0 }
 
-(* Inserts the call of S@2 at the beginning of each constructor body. *)
+(* True if [body] already contains an explicit `this.2()` or `2()` call (e.g.
+   decompiled from a constructor where MOD code runs before `S@2`). *)
+let rec stmt_calls_initializer (s : statement) =
+  match s.node with
+  | Expression
+      {
+        node =
+          Call
+            ( {
+                node =
+                  Ident ("2", _) | Member ({ node = This; _ }, "2", _);
+                _;
+              },
+              [],
+              _ );
+        _;
+      } ->
+      true
+  | Compound ss -> List.exists ss ~f:stmt_calls_initializer
+  | If (_, s1, s2) -> stmt_calls_initializer s1 || stmt_calls_initializer s2
+  | While (_, s1) | DoWhile (_, s1) -> stmt_calls_initializer s1
+  | For (init, _, _, s1) ->
+      stmt_calls_initializer init || stmt_calls_initializer s1
+  | Switch (_, ss) -> List.exists ss ~f:stmt_calls_initializer
+  | ForEach fe -> stmt_calls_initializer fe.fe_body
+  | _ -> false
+
+(* Inserts the call of S@2 at the beginning of each constructor body, unless
+   the body already calls `this.2()` / `2()`. *)
 let insert_initializer_calls decls =
   let insert (f : fundecl) =
     Option.iter f.body ~f:(fun body ->
-        let func = make_expr (Ident ("2", UnresolvedIdent)) in
-        let call = make_expr (Call (func, [], UnresolvedCall)) in
-        f.body <- Some (make_stmt (Expression call) :: body))
+        if not (List.exists body ~f:stmt_calls_initializer) then (
+          let func = make_expr (Ident ("2", UnresolvedIdent)) in
+          let call = make_expr (Call (func, [], UnresolvedCall)) in
+          f.body <- Some (make_stmt (Expression call) :: body)))
   in
   List.iter decls ~f:(function
     | StructDef s ->

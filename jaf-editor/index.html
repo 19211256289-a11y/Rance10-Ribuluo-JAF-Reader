@@ -3,64 +3,75 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JAF 编辑器</title>
+<title>JAF 编辑器 — 兰斯10 IDE</title>
 <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
 <link rel="stylesheet" href="/vendor/codemirror/addon/fold/foldgutter.min.css">
 <link rel="stylesheet" href="/vendor/codemirror/addon/dialog/dialog.min.css">
 <link rel="stylesheet" href="/vendor/codemirror/addon/search/matchesonscrollbar.min.css">
 <style>
-:root {
-  --bg: #f3f2ee; --panel: #ffffff; --panel2: #f8f7f4; --line: #e2dfd7; --line2: #ecEAe3;
-  --text: #22211e; --muted: #6d6a62; --faint: #9a968c;
-  --accent: #2f6f5e; --accent-text: #ffffff; --accent-soft: #e3efea;
-  --warn: #9a5b00; --warn-soft: #fbf0dc; --bad: #b3261e; --bad-soft: #fbe6e3; --ok: #1f7a3d; --ok-soft: #e2f3e7;
-  --hover: #f0eee8; --sel: #dcebe5; --code-bg: #fcfbf8; --mark: #ffe58a;
-  --mono: "Cascadia Mono", "Sarasa Mono SC", Consolas, "Microsoft YaHei UI", monospace;
-  --ui: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
-  --side-w: 340px; --panel-w: 42%; --drawer-h: 220px;
-  --radius: 7px;
+:root, :root[data-theme="light"] {
+  --bg: #f3f3f3; --panel: #ffffff; --panel2: #f6f6f6; --tabbar: #ececec; --tab-active: #ffffff;
+  --line: #dfdfdf; --line2: #ebebeb; --text: #1f1f1f; --muted: #616161; --faint: #8e8e8e;
+  --accent: #0066b8; --accent-text: #ffffff; --accent-soft: #e4f1fb;
+  --warn: #9a5b00; --warn-soft: #fbf0dc; --bad: #c72e2e; --bad-soft: #fde8e8; --ok: #1d7a3e; --ok-soft: #e3f5ea;
+  --hover: #eaeaea; --sel: #add6ff; --code-bg: #ffffff; --mark: #ffe58a;
+  --status-bg: #007acc; --status-text: #ffffff; --status-ro: #68217a;
+  --popup-bg: #ffffff; --popup-shadow: 0 8px 28px rgba(0,0,0,.16);
+  --syn-kw: #0000ff; --syn-ctl: #af00db; --syn-type: #267f99; --syn-str: #a31515;
+  --syn-num: #098658; --syn-cmt: #008000; --syn-fn: #795e26; --syn-op: #333333;
+  --mono: "Cascadia Code", "Cascadia Mono", "Sarasa Mono SC", Consolas, "Microsoft YaHei UI", monospace;
+  --ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --side-w: 320px; --panel-w: 40%; --drawer-h: 210px; --radius: 5px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161715; --panel: #1f201e; --panel2: #232422; --line: #34352f; --line2: #2b2c28;
-    --text: #e8e5dc; --muted: #a29e93; --faint: #77736a;
-    --accent: #6fb7a2; --accent-text: #0f1f1a; --accent-soft: #23352f;
-    --warn: #e4ad55; --warn-soft: #3a2f1c; --bad: #f08a80; --bad-soft: #3d2422; --ok: #7fd197; --ok-soft: #1f3326;
-    --hover: #2a2b28; --sel: #27403a; --code-bg: #1b1c1a; --mark: #6b5a17;
-  }
+:root[data-theme="dark"] {
+  --bg: #181818; --panel: #252526; --panel2: #1e1e1e; --tabbar: #252526; --tab-active: #1e1e1e;
+  --line: #333333; --line2: #2b2b2b; --text: #d4d4d4; --muted: #9d9d9d; --faint: #6e6e6e;
+  --accent: #3794ff; --accent-text: #ffffff; --accent-soft: #1f3349;
+  --warn: #cca700; --warn-soft: #382f15; --bad: #f48771; --bad-soft: #442220; --ok: #89d185; --ok-soft: #1e3322;
+  --hover: #2a2d2e; --sel: #264f78; --code-bg: #1e1e1e; --mark: #614d12;
+  --status-bg: #007acc; --status-text: #ffffff; --status-ro: #68217a;
+  --popup-bg: #252526; --popup-shadow: 0 10px 32px rgba(0,0,0,.55);
+  --syn-kw: #569cd6; --syn-ctl: #c586c0; --syn-type: #4ec9b0; --syn-str: #ce9178;
+  --syn-num: #b5cea8; --syn-cmt: #6a9955; --syn-fn: #dcdcaa; --syn-op: #d4d4d4;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--text); font: 13.5px/1.5 var(--ui); display: flex; flex-direction: column;
-  overflow: hidden; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--ui); display: flex; flex-direction: column; overflow: hidden; }
 button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  padding: 4px 11px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
+  padding: 3px 9px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; transition: background .1s; }
 button:hover:not(:disabled) { background: var(--hover); }
-button:disabled { opacity: .45; cursor: default; }
+button:disabled { opacity: .42; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-button.primary:hover:not(:disabled) { filter: brightness(1.07); background: var(--accent); }
+button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
-button.ghost:hover:not(:disabled) { color: var(--text); }
+button.ghost:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 button.toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+button.icon { padding: 2px 7px; font-size: 13px; }
 input[type=text] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 6px 10px; width: 100%; outline: none; }
-input[type=text]:focus { border-color: var(--accent); background: var(--panel); }
-kbd { font: 11px var(--mono); color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  border-radius: var(--radius); padding: 5px 9px; width: 100%; outline: none; }
+input[type=text]:focus { border-color: var(--accent); }
+kbd { font: 10.5px var(--mono); color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
 
 /* ---------- header */
-header { position: relative; display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+header { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 12px;
   background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
-.brand { font-weight: 700; font-size: 14.5px; white-space: nowrap; }
-.brand small { font-weight: 400; color: var(--muted); margin-left: 6px; }
-#status { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.chip { font-size: 12px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line2);
-  border-radius: 99px; padding: 1px 9px; white-space: nowrap; }
+.brand { font-weight: 700; font-size: 13.5px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.brand small { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.nav-btns { display: flex; gap: 2px; }
+.quick-trigger { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 12px;
+  color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius);
+  cursor: pointer; min-width: 190px; max-width: 280px; }
+.quick-trigger:hover { border-color: var(--accent); color: var(--text); }
+.quick-trigger kbd { margin-left: auto; }
+#status { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; align-items: center; }
+.chip { font-size: 11.5px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line2);
+  border-radius: 99px; padding: 1px 8px; white-space: nowrap; }
 .chip.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .chip.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .chip.accent { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-.actions { display: flex; gap: 6px; }
-body.readonly #btnNew, body.readonly #btnBuild, body.readonly #btnDeploy { display: none; }
+.actions { display: flex; gap: 5px; align-items: center; }
+body.readonly #btnNew, body.readonly #btnCheckAll, body.readonly #btnBuild, body.readonly #btnDeploy, body.readonly #btnWriteback { display: none; }
 #progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; visibility: hidden; }
 #progress.on { visibility: visible; }
 #progress::before { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent);
@@ -69,117 +80,141 @@ body.readonly #btnNew, body.readonly #btnBuild, body.readonly #btnDeploy { displ
 
 /* ---------- layout */
 .app { flex: 1; display: flex; min-height: 0; }
-aside { width: var(--side-w); min-width: 220px; max-width: 70vw; flex: none; display: flex; flex-direction: column;
+aside { width: var(--side-w); min-width: 220px; max-width: 65vw; flex: none; display: flex; flex-direction: column;
   background: var(--panel); border-right: 1px solid var(--line); min-height: 0; }
 .resizer { flex: none; width: 5px; margin-left: -3px; margin-right: -2px; cursor: col-resize; z-index: 2; }
 .resizer:hover, .resizer.drag { background: var(--accent-soft); }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 /* ---------- sidebar */
-.seg { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); flex: none; }
+.seg { display: flex; gap: 1px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); flex: none; }
 .seg button { border: 0; border-radius: var(--radius) var(--radius) 0 0; background: none; color: var(--muted);
-  padding: 6px 11px 7px; border-bottom: 2px solid transparent; }
+  padding: 5px 10px 6px; border-bottom: 2px solid transparent; font-size: 12.5px; }
 .seg button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .seg .n { font-size: 11px; color: var(--faint); margin-left: 3px; font-weight: 400; }
 .pane { display: none; flex: 1; flex-direction: column; min-height: 0; }
 .pane.on { display: flex; }
-.searchbox { padding: 10px 10px 6px; display: grid; gap: 7px; flex: none; }
+.searchbox { padding: 8px 9px 5px; display: grid; gap: 6px; flex: none; }
 .searchbox .row { position: relative; }
-.searchbox kbd { position: absolute; right: 8px; top: 7px; }
+.searchbox kbd { position: absolute; right: 7px; top: 6px; }
 .scope { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
-.scope button { font-size: 12px; padding: 1px 10px; border-radius: 99px; color: var(--muted); }
+.scope button { font-size: 11.5px; padding: 1px 9px; border-radius: 99px; color: var(--muted); }
 .scope button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-.scope .note { font-size: 11.5px; color: var(--faint); margin-left: auto; }
+.scope .note { font-size: 11px; color: var(--faint); margin-left: auto; }
 .list { flex: 1; overflow: auto; min-height: 0; padding-bottom: 12px; }
-.group { font-size: 11.5px; color: var(--faint); padding: 10px 12px 4px; font-weight: 600; letter-spacing: .02em;
-  position: sticky; top: 0; background: var(--panel); z-index: 1; }
-.item { padding: 5px 12px; cursor: pointer; border-left: 2px solid transparent; }
+.group { font-size: 11px; color: var(--faint); padding: 8px 11px 3px; font-weight: 600; letter-spacing: .02em;
+  position: sticky; top: 0; background: var(--panel); z-index: 1; text-transform: uppercase; }
+.item { padding: 4px 11px; cursor: pointer; border-left: 2px solid transparent; }
 .item:hover { background: var(--hover); }
 .item.active { background: var(--sel); border-left-color: var(--accent); }
-.item .nm { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+.item .nm { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 .item .nm .cls { color: var(--muted); }
-.item .meta { font-size: 11.5px; color: var(--faint); }
-.hit { display: flex; gap: 8px; font: 12px/1.45 var(--mono); color: var(--muted); padding: 1px 0 1px 2px;
-  border-radius: 4px; }
+.hit { display: flex; gap: 8px; font: 11.5px/1.45 var(--mono); color: var(--muted); padding: 1px 0 1px 2px; border-radius: 3px; }
 .hit:hover { background: var(--panel2); color: var(--text); }
-.hit .ln { color: var(--faint); min-width: 3.2em; text-align: right; flex: none; }
+.hit .ln { color: var(--faint); min-width: 3em; text-align: right; flex: none; }
 .hit .tx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hint { color: var(--muted); font-size: 12.5px; padding: 12px 14px; line-height: 1.7; }
-.hint code { font: 12px var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 4px;
-  padding: 0 4px; cursor: pointer; }
+.hint { color: var(--muted); font-size: 12px; padding: 11px 13px; line-height: 1.65; }
+.hint code { font: 11.5px var(--mono); background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; cursor: pointer; }
 .hint code:hover { border-color: var(--accent); color: var(--accent); }
-.tag { display: inline-block; font: 11px/1.55 var(--ui); padding: 0 6px; border-radius: 99px; margin-left: 5px;
+.tag { display: inline-block; font: 10.5px/1.5 var(--ui); padding: 0 5px; border-radius: 99px; margin-left: 4px;
   color: var(--muted); background: var(--panel2); border: 1px solid var(--line2); vertical-align: 1px; white-space: nowrap; }
 .tag.mod { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .tag.stub { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .tag.rtok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .tag.bad { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
-.tree-cls { display: flex; align-items: baseline; gap: 6px; padding: 4px 12px; cursor: pointer; font: 12.5px var(--mono); }
+.tree-cls { display: flex; align-items: baseline; gap: 5px; padding: 3.5px 11px; cursor: pointer; font: 12px var(--mono); }
 .tree-cls:hover { background: var(--hover); }
 .tree-cls .tw { color: var(--faint); width: 10px; flex: none; }
 .tree-cls .c { color: var(--faint); font: 11px var(--ui); margin-left: auto; }
-.tree-mem { padding-left: 26px; }
-.empty-note { color: var(--faint); font-size: 12px; padding: 6px 12px; }
+.tree-mem { padding-left: 24px; }
+.empty-note { color: var(--faint); font-size: 11.5px; padding: 6px 12px; }
 
-/* ---------- function bar */
-.fbar { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: var(--panel);
-  border-bottom: 1px solid var(--line); flex: none; min-height: 44px; }
+/* ---------- VS Code multi-tab bar */
+#tabbar { display: flex; align-items: stretch; background: var(--tabbar); border-bottom: 1px solid var(--line);
+  overflow-x: auto; overflow-y: hidden; flex: none; min-height: 33px; scrollbar-width: thin; }
+#tabbar:empty { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; height: 33px;
+  font: 12px var(--mono); color: var(--muted); border-right: 1px solid var(--line2);
+  border-top: 2px solid transparent; cursor: pointer; white-space: nowrap; user-select: none; max-width: 240px; }
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab.active { background: var(--tab-active); color: var(--text); border-top-color: var(--accent); font-weight: 600; }
+.tab .tlbl { overflow: hidden; text-overflow: ellipsis; }
+.tab .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; display: none; }
+.tab.is-dirty .dirty { display: inline-block; }
+.tab .x { font: 13px/1 var(--ui); color: var(--faint); padding: 1px 4px; border-radius: 3px; opacity: .7; }
+.tab .x:hover { background: var(--line); color: var(--text); opacity: 1; }
+.tab.is-dirty:not(:hover) .x { display: none; }
+
+/* ---------- function bar / breadcrumb */
+.fbar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex: none; min-height: 36px; }
 #fname { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 0; }
-#fname .cls { font: 13px var(--mono); color: var(--muted); word-break: break-all; }
-#fname .fn { font: 600 14px var(--mono); word-break: break-all; }
-#fname .none { color: var(--faint); }
-.fbar .grp { display: flex; gap: 5px; align-items: center; }
-.fbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+#fname .cls { font: 12.5px var(--mono); color: var(--syn-type); cursor: pointer; }
+#fname .cls:hover { text-decoration: underline; }
+#fname .fn { font: 600 13px var(--mono); word-break: break-all; }
+#fname .none { color: var(--faint); font-size: 12.5px; }
+.fbar .grp { display: flex; gap: 4px; align-items: center; }
+.fbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
 
 /* ---------- work area */
 .work { flex: 1; display: flex; min-height: 0; min-width: 0; }
 #editorwrap { flex: 1; min-width: 0; min-height: 0; position: relative; background: var(--code-bg); }
-#editorwrap .CodeMirror, #jamwrap .CodeMirror { height: 100%; font: 13.5px/1.55 var(--mono); background: var(--code-bg);
-  color: var(--text); }
+#editorwrap.ctrl-hover .CodeMirror-lines { cursor: pointer !important; }
+#editorwrap .CodeMirror, #jamwrap .CodeMirror { height: 100%; font: 13.5px/1.55 var(--mono); background: var(--code-bg); color: var(--text); }
 #jamwrap .CodeMirror { font-size: 12.5px; }
-.CodeMirror-gutters { background: var(--panel2) !important; border-right: 1px solid var(--line2) !important; }
-.CodeMirror-linenumber { color: var(--faint) !important; }
-.CodeMirror-cursor { border-left-color: var(--text) !important; }
+.CodeMirror-gutters { background: var(--code-bg) !important; border-right: 1px solid var(--line2) !important; }
+.CodeMirror-linenumber { color: var(--faint) !important; padding: 0 8px 0 4px !important; }
+.CodeMirror-cursor { border-left: 2px solid var(--text) !important; }
 .CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: var(--sel) !important; }
-.CodeMirror-activeline-background { background: color-mix(in srgb, var(--accent) 6%, transparent) !important; }
-.CodeMirror-foldmarker { color: var(--accent); text-shadow: none; font-family: var(--ui); background: var(--accent-soft);
-  border-radius: 3px; padding: 0 4px; }
+.CodeMirror-activeline-background { background: color-mix(in srgb, var(--accent) 7%, transparent) !important; }
+.CodeMirror-matchingbracket { color: inherit !important; outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.CodeMirror-foldmarker { color: var(--accent); text-shadow: none; font-family: var(--ui); background: var(--accent-soft); border-radius: 3px; padding: 0 4px; }
 .CodeMirror-foldgutter-open, .CodeMirror-foldgutter-folded { color: var(--faint); }
-.cm-matchhighlight { background: color-mix(in srgb, var(--mark) 55%, transparent); }
+.cm-matchhighlight { background: color-mix(in srgb, var(--accent) 20%, transparent); outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
 .cm-searchterm { background: var(--mark); border-radius: 2px; }
 .errline { background: var(--bad-soft) !important; }
-.flashline { animation: flash 1.6s ease-out; }
+.cm-diag-err { text-decoration: wavy underline var(--bad); text-underline-offset: 2px; }
+.diag-widget { font: 11.5px/1.4 var(--mono); color: var(--bad); background: var(--bad-soft);
+  border-left: 3px solid var(--bad); padding: 2px 10px; margin: 1px 0; }
+.flashline { animation: flash 1.4s ease-out; }
 @keyframes flash { from { background: var(--mark); } to { background: transparent; } }
-.CodeMirror-dialog { background: var(--panel2); color: var(--text); border-color: var(--line) !important; font-family: var(--ui); }
+.CodeMirror-dialog { background: var(--panel); color: var(--text); border-color: var(--line) !important; font-family: var(--ui); }
 .CodeMirror-dialog input { color: var(--text); font-family: var(--mono); }
-@media (prefers-color-scheme: dark) {
-  .cm-s-default .cm-keyword { color: #c792ea; } .cm-s-default .cm-string { color: #c3e88d; }
-  .cm-s-default .cm-number { color: #f78c6c; } .cm-s-default .cm-comment { color: #8b9a7e; }
-  .cm-s-default .cm-variable, .cm-s-default .cm-def, .cm-s-default .cm-variable-2 { color: var(--text); }
-  .cm-s-default .cm-type, .cm-s-default .cm-variable-3 { color: #82aaff; }
-  .cm-s-default .cm-operator { color: #89ddff; } .cm-s-default .cm-builtin { color: #ffcb6b; }
-}
-.cm-s-default .cm-comment { font-style: normal; }
+
+/* VS Code Dark+ / Light+ Syntax Highlighting */
+.cm-s-default .cm-keyword { color: var(--syn-kw); }
+.cm-s-default .cm-control { color: var(--syn-ctl); }
+.cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: var(--syn-str); }
+.cm-s-default .cm-number { color: var(--syn-num); }
+.cm-s-default .cm-comment { color: var(--syn-cmt); font-style: normal; }
+.cm-s-default .cm-variable, .cm-s-default .cm-def, .cm-s-default .cm-variable-2 { color: var(--text); }
+.cm-s-default .cm-type, .cm-s-default .cm-variable-3 { color: var(--syn-type); }
+.cm-s-default .cm-operator { color: var(--syn-op); }
+.cm-s-default .cm-builtin, .cm-s-default .cm-atom { color: var(--syn-kw); }
+.cm-s-default .cm-property { color: var(--syn-fn); }
+.cm-ctrl-link { text-decoration: underline; color: var(--accent) !important; }
+
 #plain { width: 100%; height: 100%; border: 0; resize: none; padding: 10px 14px; font: 13.5px/1.55 var(--mono);
   background: var(--code-bg); color: var(--text); tab-size: 4; outline: none; }
-#welcome { height: 100%; display: grid; place-items: center; color: var(--muted); padding: 30px; }
-#welcome .box { max-width: 560px; line-height: 1.85; }
+#welcome { height: 100%; display: grid; place-items: center; color: var(--muted); padding: 28px; overflow: auto; }
+#welcome .box { max-width: 640px; line-height: 1.8; }
 #welcome h2 { font-size: 16px; color: var(--text); margin: 0 0 8px; }
-#welcome ol { margin: 6px 0 14px; padding-left: 20px; }
+#welcome .kgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; margin: 12px 0; font-size: 12.5px; }
+#welcome .krow { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--radius); }
 #loading { position: absolute; inset: 0; display: none; place-items: center; color: var(--muted);
   background: color-mix(in srgb, var(--code-bg) 70%, transparent); z-index: 5; }
 #loading.on { display: grid; }
 
-#sidepanel { width: var(--panel-w); min-width: 220px; max-width: 75%; flex: none; display: none; flex-direction: column;
+/* ---------- side panel: outline / bytecode / diff / symbol inspector */
+#sidepanel { width: var(--panel-w); min-width: 240px; max-width: 75%; flex: none; display: none; flex-direction: column;
   background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
 #sidepanel.on { display: flex; }
 #panelResizer { display: none; }
 #panelResizer.on { display: block; }
-.ph { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); flex: none; }
-.ph .title { font-weight: 600; font-size: 12.5px; white-space: nowrap; flex: none; }
-.ph input[type=text] { flex: 1; min-width: 80px; }
+.ph { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex: none; }
+.ph .title { font-weight: 600; font-size: 12px; white-space: nowrap; flex: none; }
+.ph input[type=text] { flex: 1; min-width: 80px; padding: 3px 8px; font-size: 12px; }
 .ph .sub { font-size: 11.5px; color: var(--faint); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph input[type=text] { padding: 3px 8px; font-size: 12.5px; }
 #outline .ol { display: flex; gap: 8px; padding: 2px 10px; cursor: pointer; font: 12px/1.6 var(--mono); }
 #outline .ol:hover { background: var(--hover); }
 #outline .ol .ln { color: var(--faint); min-width: 3.4em; text-align: right; flex: none; }
@@ -189,43 +224,154 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 #outline .ol.lv2 .tx { padding-left: 14px; }
 #jamwrap { flex: 1; min-height: 0; position: relative; }
 #jamwrap > pre { margin: 0; padding: 8px 12px; height: 100%; overflow: auto; font: 12.5px/1.5 var(--mono); }
+#diffwrap, #symwrap { flex: 1; min-height: 0; overflow: auto; font: 12px/1.55 var(--mono); background: var(--code-bg); }
+.diff-hunk { padding: 3px 10px; font-size: 11.5px; color: var(--accent); background: var(--accent-soft); border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line2); }
+.diff-line { display: flex; gap: 6px; padding: 0 10px; white-space: pre; }
+.diff-line .ln { color: var(--faint); min-width: 3.2em; text-align: right; flex: none; user-select: none; }
+.diff-line .sg { width: 1em; flex: none; user-select: none; font-weight: 700; }
+.diff-line.add { background: var(--ok-soft); color: var(--text); }
+.diff-line.add .sg { color: var(--ok); }
+.diff-line.del { background: var(--bad-soft); color: var(--text); }
+.diff-line.del .sg { color: var(--bad); }
+.diff-line.ctx { color: var(--muted); }
 
-/* ---------- drawer */
+/* Symbol inspector */
+.sym-head { padding: 10px 12px; border-bottom: 1px solid var(--line2); background: var(--panel); }
+.sym-head .stitle { font: 600 13.5px var(--mono); color: var(--syn-type); word-break: break-all; }
+.sym-head .smeta { font: 11.5px var(--ui); color: var(--muted); margin-top: 3px; }
+.sym-sec { padding: 6px 12px 2px; font: 600 11px var(--ui); color: var(--faint); text-transform: uppercase; border-top: 1px solid var(--line2); background: var(--panel2); }
+.sym-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 12px; font: 12px/1.55 var(--mono); }
+.sym-row.clickable { cursor: pointer; }
+.sym-row.clickable:hover { background: var(--hover); }
+.sym-row .st { color: var(--syn-type); }
+.sym-row .sn { color: var(--text); font-weight: 500; }
+.sym-row .sp { color: var(--muted); }
+.sym-row .slink { margin-left: auto; font: 11px var(--ui); color: var(--accent); flex: none; }
+
+/* ---------- bottom drawer (Output + Problems) */
 #drawer { flex: none; border-top: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
-#drawer .dh { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; height: 32px; cursor: pointer; flex: none; }
+#drawer .dh { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 10px; height: 30px; cursor: pointer; flex: none; }
+#drawer .dtabs { display: flex; gap: 2px; margin-right: 4px; }
+#drawer .dtabs button { font-size: 11.5px; padding: 2px 8px; border: 0; background: transparent; color: var(--muted); border-radius: 3px; }
+#drawer .dtabs button.on { color: var(--text); background: var(--hover); font-weight: 600; }
 #drawer .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 #drawer.ok .dot { background: var(--ok); } #drawer.bad .dot { background: var(--bad); } #drawer.warn .dot { background: var(--warn); }
-#msgline { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#msgline { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #drawer.bad #msgline { color: var(--bad); }
-#drawer > pre { display: none; margin: 0; padding: 8px 14px 12px; overflow: auto; height: var(--drawer-h);
-  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; tab-size: 4; border-top: 1px solid var(--line2); }
-#drawer.open > pre { display: block; }
-#drawer > pre.ok { color: var(--ok); } #drawer > pre.bad { color: var(--bad); }
+#drawerBody { display: none; height: var(--drawer-h); border-top: 1px solid var(--line2); overflow: auto; }
+#drawer.open #drawerBody { display: block; }
+#out { margin: 0; padding: 8px 14px 12px; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all; tab-size: 4; }
+#out.ok { color: var(--ok); } #out.bad { color: var(--bad); }
+#problems { display: none; padding: 4px 0; }
+.prob-item { display: flex; gap: 10px; align-items: baseline; padding: 4px 12px; cursor: pointer; font: 12px/1.5 var(--mono); }
+.prob-item:hover { background: var(--hover); }
+.prob-item .pt { color: var(--bad); font-weight: 600; flex: none; }
+.prob-item .pl { color: var(--faint); flex: none; }
+.prob-item .pm { color: var(--text); word-break: break-all; }
 #drawerResizer { height: 5px; margin-bottom: -5px; cursor: row-resize; display: none; position: relative; z-index: 2; }
 #drawer.open #drawerResizer { display: block; }
 #drawerResizer:hover, #drawerResizer.drag { background: var(--accent-soft); }
 
+/* ---------- VS Code Status Bar */
+#statusbar { flex: none; height: 22px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  background: var(--status-bg); color: var(--status-text); font: 11.5px/22px var(--ui); user-select: none; }
+body.readonly #statusbar { background: var(--status-ro); }
+#statusbar .sb-item { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--status-text); opacity: .96; }
+#sbMode { font-weight: 600; opacity: 1; }
+#statusbar .sb-btn { cursor: pointer; padding: 0 5px; border-radius: 2px; }
+#statusbar .sb-btn:hover { background: rgba(255,255,255,.18); }
+#statusbar .sb-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+
+/* ---------- Floating IDE Popups: Autocomplete, Signature Help, Hover, Definition Picker, Quick Open */
+.ide-pop { position: fixed; z-index: 60; background: var(--popup-bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--popup-shadow); display: none; }
+.ide-pop.on { display: block; }
+
+/* Autocomplete */
+#acPopup { width: 460px; max-width: 92vw; overflow: hidden; }
+#acList { max-height: 240px; overflow: auto; padding: 3px 0; }
+.ac-row { display: flex; align-items: center; gap: 7px; padding: 3px 9px; cursor: pointer; font: 12.5px/1.45 var(--mono); }
+.ac-row:hover { background: var(--hover); }
+.ac-row.sel { background: var(--sel); color: var(--text); }
+.ac-badge { width: 17px; height: 17px; border-radius: 3px; font: 700 10.5px/17px var(--mono); text-align: center; flex: none; color: #fff; }
+.ac-k-method, .ac-k-func { background: #9b59b6; }
+.ac-k-prop, .ac-k-field, .ac-k-var, .ac-k-global { background: #2980b9; }
+.ac-k-class, .ac-k-interface, .ac-k-enum, .ac-k-enum_val { background: #d68910; }
+.ac-k-hll, .ac-k-type { background: #16a085; }
+.ac-k-keyword { background: #7f8c8d; }
+.ac-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-det { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+#acDoc { padding: 5px 10px; border-top: 1px solid var(--line2); background: var(--panel2); font: 11.5px/1.45 var(--mono);
+  color: var(--muted); white-space: pre-wrap; word-break: break-all; max-height: 64px; overflow: auto; }
+
+/* Signature Help */
+#sigPopup { max-width: 680px; padding: 6px 10px; font: 12px/1.55 var(--mono); pointer-events: none; }
+.sig-line { white-space: pre-wrap; word-break: break-all; }
+.sig-line + .sig-line { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line2); opacity: .72; }
+.sig-active { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Hover Tooltip */
+#hoverPopup { max-width: 580px; padding: 8px 11px; font: 12px/1.5 var(--ui); }
+#hoverPopup .h-sigs { font: 12px/1.5 var(--mono); color: var(--syn-type); white-space: pre-wrap; word-break: break-all;
+  padding-bottom: 5px; border-bottom: 1px solid var(--line2); margin-bottom: 5px; }
+#hoverPopup .h-det { color: var(--muted); font-size: 11.5px; }
+#hoverPopup .h-acts { display: flex; gap: 10px; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line2); font-size: 11.5px; }
+#hoverPopup .h-acts a { color: var(--accent); cursor: pointer; text-decoration: none; }
+#hoverPopup .h-acts a:hover { text-decoration: underline; }
+
+/* Definition Picker (multiple overloads) */
+#defPicker { width: 520px; max-width: 92vw; overflow: hidden; }
+#defPicker .dp-h { padding: 6px 10px; font-size: 11.5px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line2); background: var(--panel2); }
+#defPicker .dp-list { max-height: 240px; overflow: auto; padding: 3px 0; }
+.dp-row { padding: 5px 10px; cursor: pointer; font: 12px/1.45 var(--mono); }
+.dp-row:hover, .dp-row.sel { background: var(--sel); }
+.dp-row .dp-meta { font: 11px var(--ui); color: var(--muted); }
+
+/* VS Code Quick Open / Command Palette (Ctrl+P / Ctrl+Shift+P / Ctrl+Shift+O) */
+#paletteMask { position: fixed; inset: 0; background: rgba(0,0,0,.32); z-index: 80; display: none; justify-content: center; align-items: flex-start; padding-top: 8vh; }
+#paletteMask.on { display: flex; }
+#paletteBox { width: 640px; max-width: 94vw; background: var(--popup-bg); border: 1px solid var(--line);
+  border-radius: 7px; box-shadow: var(--popup-shadow); overflow: hidden; display: flex; flex-direction: column; }
+#paletteBox .p-in { padding: 9px 10px; border-bottom: 1px solid var(--line2); }
+#paletteBox input { font: 13.5px var(--mono); padding: 6px 10px; }
+#paletteList { max-height: 54vh; overflow: auto; padding: 4px 0; }
+.pal-row { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer; font: 12.5px/1.45 var(--mono); }
+.pal-row:hover { background: var(--hover); }
+.pal-row.sel { background: var(--sel); }
+.pal-row .pal-meta { margin-left: auto; font: 11px var(--ui); color: var(--muted); white-space: nowrap; }
+#paletteTip { padding: 5px 12px; font-size: 11px; color: var(--faint); border-top: 1px solid var(--line2); background: var(--panel2); display: flex; gap: 14px; }
+
 @media (max-width: 820px) {
   .app { flex-direction: column; }
-  aside { width: auto; max-width: none; height: 42vh; border-right: 0; border-bottom: 1px solid var(--line); }
-  .resizer { display: none !important; }
-  #sidepanel { display: none !important; }
+  aside { width: auto; max-width: none; height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .resizer, #sidepanel, .quick-trigger { display: none !important; }
   header { flex-wrap: wrap; }
 }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">JAF 编辑器<small>兰斯10</small></div>
+  <div class="brand">JAF 编辑器<small>兰斯10 IDE</small></div>
+  <div class="nav-btns">
+    <button class="ghost icon" id="btnBack" disabled title="后退（Alt+←）">←</button>
+    <button class="ghost icon" id="btnFwd" disabled title="前进（Alt+→）">→</button>
+  </div>
+  <div class="quick-trigger" id="btnQuickOpen" title="快速打开函数/类/大纲/命令">
+    <span>快速打开 / 命令…</span><kbd>Ctrl P</kbd>
+  </div>
   <div id="status"><span class="chip">正在读取工程…</span></div>
   <div class="actions">
-    <button id="btnNew" title="写工程里原来没有的函数或方法，存成新函数补丁">新建函数</button>
-    <button id="btnRefresh" title="从当前 AIN 重新反编译，约半分钟">刷新工程</button>
-    <button id="btnBuild" title="在干净基底上应用全部补丁（注释补丁不编译）">构建</button>
+    <button id="btnNew" title="新建声明补丁：新函数、新重载、struct/class、enum、delegate 或纯全局/常量补丁">新建补丁</button>
+    <button id="btnCheckAll" title="一次性联动编译全部代码补丁与新函数补丁（含未保存编辑）">检查全部</button>
+    <button id="btnRefresh" title="从当前 AIN 重新反编译，约 1 分钟">刷新工程</button>
+    <button id="btnBuild" title="在干净基底上应用全部补丁（含 VM 安全门自动校验）">构建</button>
     <button id="btnDeploy" class="primary" title="备份后覆盖游戏目录的 Rance10.ain">部署到游戏</button>
+    <button id="btnWriteback" title="预演并写回 out.jam，自动同步 Rance10.ain、归档补丁并刷新工程">写回 out.jam</button>
+    <button class="ghost icon" id="btnTheme" title="切换 VS Code 暗色 / 亮色主题">🌙</button>
   </div>
   <div id="progress"></div>
 </header>
+
 <div class="app">
   <aside id="side">
     <nav class="seg">
@@ -241,7 +387,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
           <button data-scope="all" class="on">全部</button>
           <button data-scope="name">函数名</button>
           <button data-scope="code">代码</button>
-          <span class="note">空格分开 = 同时包含</span>
+          <span class="note">空格 = 同时包含</span>
         </div>
       </div>
       <div class="list" id="results"></div>
@@ -255,29 +401,40 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
   </aside>
   <div class="resizer" id="sideResizer"></div>
   <main>
+    <div id="tabbar"></div>
     <div class="fbar">
       <div id="fname"><span class="none">未打开函数</span></div>
       <div class="grp">
-        <button id="btnOutline" class="toggle" disabled title="函数的顶层分支、标签和注释，点击跳转">大纲</button>
-        <button id="btnJam" class="toggle" disabled title="这个函数在 out.jam 里的汇编">字节码</button>
+        <button id="btnOutline" class="toggle" disabled title="函数顶层分支、标签和注释（Ctrl+Shift+O）">大纲</button>
+        <button id="btnJam" class="toggle" disabled title="out.jam 对应汇编字节码">字节码</button>
+        <button id="btnDiff" class="toggle" disabled title="逐行对比当前代码与最新基底源码">对比基底</button>
+        <button id="btnSym" class="toggle" title="类 / 接口 / 枚举 / HLL 类型定义浏览器">类型</button>
         <div class="sep"></div>
-        <button id="btnCheck" disabled title="Ctrl+Enter">检查</button>
-        <button id="btnSave" disabled title="Ctrl+S">保存补丁</button>
+        <button id="btnCheck" disabled title="编译检查当前函数（Ctrl+Enter）">检查</button>
+        <button id="btnSave" disabled title="保存（Ctrl+S）">保存补丁</button>
         <button id="btnRevert" disabled>还原</button>
       </div>
     </div>
     <div class="work">
       <div id="editorwrap">
         <div id="welcome"><div class="box">
-          <h2>在左侧搜索并打开一个函数</h2>
-          不知道函数名时，直接搜代码里会出现的东西：全局对象 <code>g_party</code>、变量 <code>tt[</code>、
-          字符串 <code>致命伤</code>，多个词用空格分开，例如 <code>IsExist Weaker</code>。
+          <h2>兰斯10 JAF 编辑器 · 类 VS Code 智能工作台</h2>
+          不知道函数名时，可直接搜 <code>g_party</code>、<code>g_enemy</code>、<code>tt[8331]</code>、<code>RWideHpSetup</code> 等关键词；或按 <kbd>Ctrl P</kbd> 秒搜全库 31,500+ 函数与 1,100+ 类定义。
+          <div class="kgrid">
+            <div class="krow"><span>快速打开函数/类/大纲</span><kbd>Ctrl P</kbd></div>
+            <div class="krow"><span>命令面板</span><kbd>Ctrl Shift P</kbd></div>
+            <div class="krow"><span>跳转到定义</span><span><kbd>F12</kbd> / <kbd>Ctrl+点击</kbd></span></div>
+            <div class="krow"><span>查找所有引用</span><kbd>Shift F12</kbd></div>
+            <div class="krow"><span>智能补全（含链式 . / ::）</span><kbd>Ctrl Space</kbd></div>
+            <div class="krow"><span>前进 / 后退导航</span><span><kbd>Alt ←</kbd> / <kbd>Alt →</kbd></span></div>
+            <div class="krow"><span>行注释 / 移动行</span><span><kbd>Ctrl /</kbd> / <kbd>Alt ↑↓</kbd></span></div>
+            <div class="krow"><span>编译检查 / 保存</span><span><kbd>Ctrl Enter</kbd> / <kbd>Ctrl S</kbd></span></div>
+          </div>
           <ol id="welcomeSteps">
-            <li>左侧「搜索」或「浏览」定位函数，右侧可打开「大纲」或「字节码」对照；</li>
-            <li>在源码里直接添加 <code>//</code> 或 <code>/* */</code> 注释后点「保存注释」（Ctrl+S），仅存本地不改动游戏文件；</li>
-            <li>若游戏 <code>Rance10.ain</code> 有更新，点右上角「刷新工程」重新反编译。</li>
+            <li>支持多标签页并行查看/编辑，各标签独立保留草稿与滚动位置；</li>
+            <li>敲 <code>g_battleContext.GetPlayer(1).BadConditions.</code> 或 <code>this.</code> 自动推导链式类型弹出补全；</li>
+            <li>敲函数调用 <code>(</code> 与 <code>,</code> 自动弹出参数提示，悬停任意符号查看完整签名与重载。</li>
           </ol>
-          编辑器里：Ctrl+F 查找，Alt+G 跳到行，点行号旁的箭头折叠代码块；「大纲」列出函数的各个分支。
         </div></div>
         <div id="loading">正在打开…</div>
       </div>
@@ -286,22 +443,68 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
         <div class="ph" id="phOutline">
           <span class="title">大纲</span>
           <input id="oq" type="text" placeholder="筛选，例如技能号" autocomplete="off" spellcheck="false">
-          <button class="ghost" id="btnFoldAll" title="把函数体里的代码块全部折叠">全部折叠</button>
+          <button class="ghost" id="btnFoldAll" title="折叠顶层代码块">全部折叠</button>
           <button class="ghost" id="btnUnfoldAll">展开</button>
         </div>
         <div class="ph" id="phJam" style="display:none"><span class="title">out.jam</span><span class="sub" id="jamInfo"></span></div>
+        <div class="ph" id="phDiff" style="display:none"><span class="title">对比基底</span><span class="sub" id="diffInfo"></span></div>
+        <div class="ph" id="phSym" style="display:none">
+          <span class="title">类型定义</span>
+          <input id="symQ" type="text" placeholder="输入类名/枚举/HLL 回车查看，如 Enemy" autocomplete="off" spellcheck="false">
+        </div>
         <div class="list" id="outline"></div>
         <div id="jamwrap" style="display:none"></div>
+        <div id="diffwrap" style="display:none"></div>
+        <div id="symwrap" style="display:none"><div class="hint">在代码中 <kbd>Ctrl+点击</kbd> / <kbd>F12</kbd> 任意类名、枚举、成员变量，或在上方输入类名查看完整结构（点击方法可直接跳入源码）。</div></div>
       </div>
     </div>
     <div id="drawer">
       <div id="drawerResizer"></div>
-      <div class="dh" id="drawerHead"><span class="dot"></span><span id="msgline">就绪</span>
-        <button class="ghost" id="btnDrawer">展开</button></div>
-      <pre id="out"></pre>
+      <div class="dh" id="drawerHead">
+        <span class="dot"></span>
+        <div class="dtabs">
+          <button id="dtabOut" class="on">输出</button>
+          <button id="dtabProb">问题 <span id="probCnt"></span></button>
+        </div>
+        <span id="msgline">就绪</span>
+        <button class="ghost" id="btnDrawer">展开</button>
+      </div>
+      <div id="drawerBody">
+        <pre id="out"></pre>
+        <div id="problems"></div>
+      </div>
     </div>
   </main>
 </div>
+
+<div id="statusbar">
+  <span class="sb-item" id="sbMode">正在初始化…</span>
+  <span class="sb-item sb-btn" id="sbProb" title="打开问题面板">✕ 0 问题</span>
+  <span class="sb-item" id="sbFile"></span>
+  <div class="sb-right">
+    <span class="sb-item sb-btn" id="sbPos" title="跳转到行（Alt+G）">行 1, 列 1</span>
+    <span class="sb-item" id="sbSymStats"></span>
+    <span class="sb-item">Tab: 4</span>
+    <span class="sb-item">JAF (AIN v12)</span>
+  </div>
+</div>
+
+<!-- Floating IDE popups -->
+<div class="ide-pop" id="acPopup"><div id="acList"></div><div id="acDoc"></div></div>
+<div class="ide-pop" id="sigPopup"></div>
+<div class="ide-pop" id="hoverPopup"></div>
+<div class="ide-pop" id="defPicker"><div class="dp-h" id="dpHead">选择要跳转的定义</div><div class="dp-list" id="dpList"></div></div>
+<div id="paletteMask">
+  <div id="paletteBox">
+    <div class="p-in"><input id="paletteIn" type="text" placeholder="输入函数名或类名；> 执行命令；@ 当前函数大纲；: 行号" autocomplete="off" spellcheck="false"></div>
+    <div id="paletteList"></div>
+    <div id="paletteTip">
+      <span><kbd>↑↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span>
+      <span><code>&gt;</code> 命令</span><span><code>@</code> 大纲</span><span><code>:</code> 跳行</span>
+    </div>
+  </div>
+</div>
+
 <script src="/vendor/codemirror/codemirror.min.js"></script>
 <script src="/vendor/codemirror/mode/clike/clike.min.js"></script>
 <script src="/vendor/codemirror/addon/edit/matchbrackets.min.js"></script>
@@ -322,87 +525,251 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 const $ = id => document.getElementById(id);
 const CM = window.CodeMirror || null;
 
+// 注册定制 JAF 高亮模式（基于 clike，补全 JAF 关键字与类型）
+if (CM && CM.defineMIME) {
+  CM.defineMIME('text/x-jaf', {
+    name: 'clike',
+    keywords: words('if else for while do foreach foreach_r switch case default break continue return goto new delete ref const class struct interface implements enum delegate functype public private globalgroup assert'),
+    types: words('void int float bool string lint array char wrap option'),
+    atoms: words('true false NULL this'),
+    blockKeywords: words('case do else for foreach foreach_r if switch while struct class interface enum'),
+    builtin: words('Math Array String Int Float Delegate PartsEngine system SystemService TextFile'),
+    hooks: {
+      '@': function(stream) { stream.eatWhile(/[\w\u0080-\uffff<>]/); return 'type'; }
+    }
+  });
+}
+function words(str) { const obj = {}; str.split(' ').forEach(w => { obj[w] = true; }); return obj; }
+
 // ------------------------------------------------------------------ state
-let cur = null;              // 当前函数（/api/function 的结果）
-let saved = '';              // 已保存到磁盘的内容
+let cur = null;
+let saved = '';
 let editor = null, plain = null, jamEditor = null;
 let busy = false;
-let IDX = null;              // 函数列表：{names, lower, codes, ords, dup, byName}
-let STATUS = null;           // 最近一次 /api/status
-let patchKind = {};          // 函数名 -> 'code' | 'comment' | 'stale'
-const fcache = new Map();    // id -> /api/function 结果
-let panel = null;            // null | 'outline' | 'jam'
-let jamFor = null;           // jam 面板当前显示的函数 id
-let termOverlay = null;
+let IDX = null;              // {version, names, codes, ords, lower, count, byName, newSig, nBase}
+let SYM_LIST = [];           // [[name, kindCode], ...] for Ctrl+P
+let STATUS = null;
+let patchKind = {};          // "name#ord" -> kind
+let panel = null;            // null | 'outline' | 'jam' | 'diff' | 'sym'
+let jamFor = null;
+let curSymName = '';
 let outlineItems = [];
+let termOverlay = null;
+let fcache = new Map();
+let lastDiags = [];
+let diagMarks = [];
+let diagWidgets = [];
+let drawerTab = 'out';       // 'out' | 'prob'
+
+// 多标签页 & 导航历史
+let tabs = [];               // [{key, id, is_new, file, name, ord, cur, saved, draft, scrollTop, cursor}]
+let activeTabKey = null;
+let navStack = [];           // [{id, line, ch}]
+let navPos = -1;
+let navLock = false;
+let newTabSeq = 0;
 
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('jaf.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('jaf.' + k, JSON.stringify(v)); } catch (e) { /* 无痕模式等 */ } },
+  get(k, d) { try { const v = localStorage.getItem('jafed.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('jafed.' + k, JSON.stringify(v)); } catch {} },
 };
 
-// ------------------------------------------------------------------ utils
-async function get(url, signal) {
-  const r = await fetch(url, { signal });
-  return r.json();
+// ------------------------------------------------------------------ theme (VS Code Dark+ / Light+)
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  store.set('theme', t);
+  $('btnTheme').textContent = t === 'dark' ? '☀️' : '🌙';
+  $('btnTheme').title = t === 'dark' ? '切换至 VS Code Light+ 亮色主题' : '切换至 VS Code Dark+ 暗色主题';
 }
+(function initTheme() {
+  const pref = store.get('theme', null);
+  const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(pref || (sysDark ? 'dark' : 'dark')); // 默认 VS Code Dark+ 护眼主题
+})();
+
+// ------------------------------------------------------------------ utils
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const fmt = n => Number(n).toLocaleString('zh-CN');
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+async function get(url) { const r = await fetch(url); return r.json(); }
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JAF-Editor': '1' },
     body: JSON.stringify(body || {}) });
   return r.json();
 }
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-function reEsc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-function splitTerms(q) {
-  const out = []; const re = /"([^"]+)"|(\S+)/g; let m;
-  while ((m = re.exec(q))) out.push((m[1] || m[2]).toLowerCase());
-  return out;
-}
+function splitName(n) { const i = n.lastIndexOf('::'); return i < 0 ? ['', n] : [n.slice(0, i + 2), n.slice(i + 2)]; }
 function highlight(text, terms) {
   if (!terms || !terms.length) return esc(text);
-  const re = new RegExp(terms.map(reEsc).join('|'), 'gi');
-  let out = '', last = 0, m;
-  while ((m = re.exec(text))) {
-    if (!m[0]) { re.lastIndex++; continue; }
-    out += esc(text.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>';
-    last = m.index + m[0].length;
-  }
-  return out + esc(text.slice(last));
-}
-function splitName(name) {
-  const k = name.lastIndexOf('::');
-  return k < 0 ? ['', name] : [name.slice(0, k + 2), name.slice(k + 2)];
+  const re = new RegExp('(' + terms.map(reEsc).join('|') + ')', 'gi');
+  return text.split(re).map((p, i) => i % 2 ? '<mark>' + esc(p) + '</mark>' : esc(p)).join('');
 }
 function nameHTML(name, terms) {
-  const [c, n] = splitName(name);
-  return (c ? '<span class="cls">' + highlight(c, terms) + '</span>' : '') + highlight(n, terms);
+  const [c, f] = splitName(name);
+  return (c ? '<span class="cls">' + highlight(c, terms) + '</span>' : '') + highlight(f, terms);
 }
-function fmt(n) { return Number(n).toLocaleString('en-US'); }
-function debounce(fn, ms) { let t = null; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
-
+function splitTerms(q) {
+  const out = []; const re = /"([^"]+)"|(\S+)/g; let m;
+  while ((m = re.exec(q))) out.push(m[1] || m[2]);
+  return out;
+}
 function getText() { return editor ? editor.getValue() : plain ? plain.value : ''; }
-function isDirty() { return !!cur && getText() !== saved; }
+function isDirty() { return !!cur && (cur.is_new && !cur.patched ? true : getText() !== saved); }
+function anyTabDirty() {
+  syncActiveTabDraft();
+  return tabs.some(t => t.is_new && !t.cur.patched ? true : t.draft !== t.saved);
+}
+function tabKeyOf(f) {
+  if (f.is_new) return f.file ? ('new:' + f.file) : ('new:unsaved:' + (++newTabSeq));
+  return 'fn:' + f.id;
+}
 
-// ------------------------------------------------------------------ function index (name search, browse)
+// ------------------------------------------------------------------ navigation history
+function updateNavButtons() {
+  $('btnBack').disabled = navPos <= 0;
+  $('btnFwd').disabled = navPos < 0 || navPos >= navStack.length - 1;
+}
+function pushNav(id, line, ch) {
+  if (navLock || id === null || id === undefined) return;
+  const top = navStack[navPos];
+  if (top && top.id === id && top.line === line) return;
+  navStack = navStack.slice(0, navPos + 1);
+  navStack.push({ id, line: line || 1, ch: ch || 0 });
+  if (navStack.length > 80) navStack.shift();
+  navPos = navStack.length - 1;
+  updateNavButtons();
+}
+async function navGo(delta) {
+  const next = navPos + delta;
+  if (next < 0 || next >= navStack.length) return;
+  // 先更新当前位置的行号
+  if (cur && cur.id !== null && cur.id !== undefined && navPos >= 0 && navStack[navPos] && navStack[navPos].id === cur.id && editor) {
+    const c = editor.getCursor();
+    navStack[navPos].line = c.line + 1;
+    navStack[navPos].ch = c.ch;
+  }
+  navPos = next;
+  updateNavButtons();
+  const ent = navStack[navPos];
+  navLock = true;
+  try { await openFunc(ent.id, { line: ent.line, ch: ent.ch, noNav: true }); }
+  finally { navLock = false; }
+}
+
+// ------------------------------------------------------------------ tabs
+function syncActiveTabDraft() {
+  if (!activeTabKey) return;
+  const tab = tabs.find(t => t.key === activeTabKey);
+  if (!tab || !cur) return;
+  tab.draft = getText();
+  tab.saved = saved;
+  tab.cur = cur;
+  if (editor) {
+    tab.cursor = editor.getCursor();
+    tab.scrollTop = editor.getScrollInfo().top;
+  }
+}
+function tabShortName(n) {
+  const parts = String(n || '').split('::');
+  if (parts.length >= 2 && /^(get|set|add|remove)$/.test(parts[parts.length - 1])) {
+    return parts.slice(-2).join('::');
+  }
+  return parts[parts.length - 1] || n;
+}
+function renderTabs() {
+  const bar = $('tabbar');
+  bar.innerHTML = tabs.map(t => {
+    const dirty = (t.is_new && !t.cur.patched) || t.draft !== t.saved;
+    const shortNm = tabShortName(t.name);
+    const label = shortNm + (t.ord > 0 ? '#' + (t.ord + 1) : '');
+    return '<div class="tab' + (t.key === activeTabKey ? ' active' : '') + (dirty ? ' is-dirty' : '') +
+      '" data-key="' + esc(t.key) + '" title="' + esc(t.name) + (t.cur.file ? ' (' + esc(t.cur.file) + ')' : '') + '">' +
+      '<span class="tlbl">' + esc(label) + '</span><span class="dirty"></span><span class="x" title="关闭标签">×</span></div>';
+  }).join('');
+  const act = bar.querySelector('.tab.active');
+  if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function activateTab(key, opts) {
+  opts = opts || {};
+  if (activeTabKey && activeTabKey !== key) syncActiveTabDraft();
+  const tab = tabs.find(t => t.key === key);
+  if (!tab) return;
+  activeTabKey = key;
+  cur = tab.cur;
+  saved = tab.saved;
+  jamFor = null;
+  makeEditor(tab.draft);
+  if (editor && tab.cursor && !opts.line) {
+    editor.setCursor(tab.cursor);
+    if (tab.scrollTop) editor.scrollTo(null, tab.scrollTop);
+  }
+  renderTabs();
+  markActive();
+  updateButtons();
+  updateStatusBar();
+  if (opts.line) setTimeout(() => gotoLine(opts.line, opts.terms, opts.ch), 0);
+  if (cur.kind !== 'conflict' && cur.kind !== 'stale' && !cur.stub) {
+    if (panel && !$('sidepanel').classList.contains('on')) showPanel(panel); else refreshPanel();
+  }
+  if (!cur.is_new && cur.name) {
+    const h = '#' + encodeURIComponent(cur.name) + (cur.ord ? '~' + cur.ord : '');
+    if (location.hash !== h) history.replaceState(null, '', h);
+  }
+}
+function closeTab(key, force) {
+  syncActiveTabDraft();
+  const idx = tabs.findIndex(t => t.key === key);
+  if (idx < 0) return;
+  const tab = tabs[idx];
+  const dirty = (tab.is_new && !tab.cur.patched) || tab.draft !== tab.saved;
+  if (dirty && !force && !confirm('标签「' + tab.name + '」有未保存的修改，确定关闭？')) return;
+  tabs.splice(idx, 1);
+  if (activeTabKey === key) {
+    activeTabKey = null;
+    if (tabs.length) {
+      activateTab(tabs[Math.min(idx, tabs.length - 1)].key);
+    } else {
+      cur = null; saved = ''; showWelcome(); renderTabs(); updateButtons(); updateStatusBar();
+      if (panel !== 'sym') showPanel(null);
+    }
+  } else {
+    renderTabs();
+  }
+}
+function closeOtherTabs() {
+  if (!activeTabKey) return;
+  const others = tabs.filter(t => t.key !== activeTabKey);
+  const dirtyOthers = others.filter(t => (t.is_new && !t.cur.patched) || t.draft !== t.saved);
+  if (dirtyOthers.length && !confirm('有 ' + dirtyOthers.length + ' 个其他标签尚未保存，确定关闭它们？')) return;
+  tabs = tabs.filter(t => t.key === activeTabKey);
+  renderTabs();
+}
+
+// ------------------------------------------------------------------ index & search
 async function loadIndex() {
   const d = await get('/api/index');
-  // 新函数补丁排在列表末尾，增删后 id 会变：清掉它们的缓存
-  const nBase = d.funcs.filter(x => x[1] !== 'n').length;
-  for (const k of [...fcache.keys()]) if (k >= nBase) fcache.delete(k);
+  const arr = d.funcs || d.items || [];
   const names = [], codes = [], ords = [], lower = [], count = new Map(), byName = new Map();
-  d.funcs.forEach(([n, c], i) => {
+  let nBase = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const [n, c] = arr[i];
+    if (c !== 'n') nBase = i + 1;
     names.push(n); codes.push(c); lower.push(n.toLowerCase());
     const k = count.get(n) || 0; ords.push(k); count.set(n, k + 1);
     if (!byName.has(n)) byName.set(n, []);
     byName.get(n).push(i);
-  });
-  IDX = { version: d.version, names, codes, ords, lower, count, byName, newSig: d.new_sig || '', nBase };
-  classTree = null;
-  // 打开着的新函数补丁：按文件名重新对上 id
-  if (cur && cur.is_new && cur.file) {
-    const i = names.findIndex((n, k) => codes[k] === 'n' && n === cur.name);
-    if (i >= 0) cur.id = i;
   }
+  IDX = { version: d.version, names, codes, ords, lower, count, byName, newSig: d.new_sig || '', nBase };
+  loadQuickSymbols();
+}
+async function loadQuickSymbols() {
+  try {
+    const r = await get('/api/ide/symbols');
+    SYM_LIST = r.symbols || [];
+    if (r.stats) {
+      $('sbSymStats').textContent = fmt(r.stats.classes) + ' 类 · ' + fmt(r.stats.enums) + ' 枚举 · ' + r.stats.hlls + ' HLL';
+    }
+  } catch {}
 }
 function flagTags(i) {
   const n = IDX.names[i], c = IDX.codes[i];
@@ -412,9 +779,10 @@ function flagTags(i) {
   else if (c === 'd') t += '<span class="tag stub" title="原样重编译后与原版不一致">未验证</span>';
   else if (c === 'f') t += '<span class="tag stub" title="含暂不支持的写法">暂不支持</span>';
   if (c === 'n') return t + '<span class="tag mod" title="新函数补丁里的函数">新函数</span>';
-  const k = patchKind[n];
+  const k = patchKind[n + '#' + IDX.ords[i]];
   if (k === 'comment') t += '<span class="tag rtok">注释</span>';
   else if (k === 'stale') t += '<span class="tag bad">注释已过期</span>';
+  else if (k === 'conflict') t += '<span class="tag bad">基底冲突</span>';
   else if (k) t += '<span class="tag mod">补丁</span>';
   return t;
 }
@@ -431,103 +799,92 @@ function nameSearch(terms, limit) {
     let s = 3;
     if (ts.length === 1) {
       const t = ts[0];
-      s = tail === t || l === t ? 0 : tail.startsWith(t) ? 1 : tail.includes(t) ? 2 : 3;
-    } else s = ts.every(t => tail.includes(t)) ? 1 : 2;
+      if (tail === t || l === t) s = 0;
+      else if (tail.startsWith(t)) s = 1;
+      else if (tail.includes(t)) s = 2;
+    }
     res.push([s, l.length, i]);
   }
   res.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-  return { total: res.length, items: res.slice(0, limit).map(r => r[2]) };
+  return { total: res.length, ids: res.slice(0, limit).map(x => x[2]) };
 }
 
-// ------------------------------------------------------------------ search pane
 let scope = store.get('scope', 'all');
-let findCtl = null;
-function hintHTML() {
-  return '<div class="hint">按函数名、代码内容、注释都能搜。例子：<br>' +
-    ['RunSelectedSkill', 'SceneBattle::', 'g_party', '致命伤', 'IsExist Weaker', '"GetLeader(0)" SetDown']
-      .map(x => '<code>' + esc(x) + '</code>').join(' ') +
-    '<br>空格分开的多个词要同时出现；带空格的整句用双引号括起来。<br>点代码结果里的某一行，会直接跳到那一行。</div>';
-}
-function renderNameGroup(r, terms) {
-  if (!r.total) return '';
-  return '<div class="group">函数名 · ' + fmt(r.total) + '</div>' + r.items.map(i =>
-    '<div class="item" data-id="' + i + '"><div class="nm">' + nameHTML(IDX.names[i], terms) + flagTags(i) + '</div></div>'
-  ).join('') + (r.total > r.items.length ? '<div class="empty-note">还有 ' + fmt(r.total - r.items.length) + ' 个，请加关键词缩小范围。</div>' : '');
-}
-function renderCodeGroup(d, terms) {
-  if (!d) return '<div class="group">代码内容</div><div class="empty-note">正在搜索代码…</div>';
-  if (d.error) return '<div class="group">代码内容</div><div class="empty-note">' + esc(d.error) + '</div>';
-  if (!d.total) return '<div class="group">代码内容</div><div class="empty-note">代码里没有同时包含这些词的函数。</div>';
-  return '<div class="group">代码内容 · ' + fmt(d.total) + ' 个函数</div>' + d.results.map(r =>
-    '<div class="item" data-id="' + r.id + '" data-line="' + (r.hits[0] ? r.hits[0][0] : 1) + '">' +
-    '<div class="nm">' + nameHTML(r.name, terms) + flagTags(r.id) + '</div>' +
-    '<div class="meta">' + fmt(r.count) + ' 行命中</div>' +
-    r.hits.map(h => '<div class="hit" data-id="' + r.id + '" data-line="' + h[0] + '"><span class="ln">' + h[0] +
-      '</span><span class="tx">' + highlight(h[1], terms) + '</span></div>').join('') +
-    (r.count > r.hits.length ? '<div class="meta">…还有 ' + (r.count - r.hits.length) + ' 行，打开后用 Ctrl+F 查找</div>' : '') +
-    '</div>').join('') + (d.truncated ? '<div class="empty-note">只显示前 ' + d.results.length + ' 个函数。</div>' : '');
-}
-let lastQuery = '';
-const runFind = debounce(async (q, terms) => {
-  if (findCtl) findCtl.abort();
-  findCtl = new AbortController();
-  let d;
-  try { d = await get('/api/find?q=' + encodeURIComponent(q), findCtl.signal); }
-  catch (e) { if (e.name === 'AbortError') return; d = { error: '搜索失败：' + e }; }
-  if (q !== lastQuery) return;
-  renderSearch(q, terms, d);
-}, 260);
-function renderSearch(q, terms, codeData) {
-  let html = '';
+let searchSeq = 0;
+async function doSearch() {
+  const q = $('q').value.trim();
+  const box = $('results');
+  if (!IDX) { box.innerHTML = '<div class="hint">正在读取函数列表…</div>'; return; }
+  if (!q) { box.innerHTML = hintHTML(); return; }
+  const terms = splitTerms(q), lterms = terms.map(t => t.toLowerCase());
+  const seq = ++searchSeq;
+  let nameHtml = '';
   if (scope !== 'code') {
-    const r = IDX ? nameSearch(terms, scope === 'name' ? 300 : 40) : { total: 0, items: [] };
-    html += renderNameGroup(r, terms);
-    if (scope === 'name' && !r.total) html += '<div class="hint">没有名字里包含这些词的函数。试试「全部」或「代码」。</div>';
+    const nr = nameSearch(lterms, scope === 'name' ? 200 : 40);
+    if (nr.total) {
+      nameHtml = '<div class="group">函数名匹配 ' + fmt(nr.total) + (nr.total > nr.ids.length ? '（显示前 ' + nr.ids.length + '）' : '') + '</div>' +
+        nr.ids.map(i => '<div class="item" data-id="' + i + '"><div class="nm">' + nameHTML(IDX.names[i], terms) + flagTags(i) + '</div></div>').join('');
+    }
   }
-  if (scope !== 'name') html += renderCodeGroup(codeData, terms);
-  $('results').innerHTML = html;
+  if (scope === 'name') {
+    box.innerHTML = nameHtml || '<div class="hint">没有匹配的函数名。可以点「全部」或「代码」搜函数体里的内容。</div>';
+    markActive(); return;
+  }
+  if (q.length < 2 && terms.every(t => t.length < 2)) {
+    box.innerHTML = nameHtml + '<div class="hint">代码搜索请至少输入 2 个字符。</div>';
+    markActive(); return;
+  }
+  box.innerHTML = nameHtml + '<div class="group">代码内容（搜索中…）</div>';
+  const r = await get('/api/find?q=' + encodeURIComponent(q));
+  if (seq !== searchSeq) return;
+  const found = r.results || r.items || [];
+  let codeHtml = '';
+  if (found.length) {
+    const head = '代码匹配 ' + fmt(r.total || found.length) + ' 个函数' + (r.truncated ? '（显示前 ' + found.length + '）' : '');
+    codeHtml = '<div class="group">' + head + '</div>' + found.map(it => {
+      const idx = it.id;
+      const hits = it.hits.map(h =>
+        '<div class="hit" data-id="' + idx + '" data-line="' + h[0] + '"><span class="ln">' + h[0] + '</span><span class="tx">' +
+        highlight(h[1], terms) + '</span></div>').join('');
+      const more = it.count > it.hits.length ? '<div class="empty-note">还有 ' + (it.count - it.hits.length) + ' 处</div>' : '';
+      return '<div class="item" data-id="' + idx + '"><div class="nm">' + nameHTML(it.name, terms) + flagTags(idx) + '</div>' + hits + more + '</div>';
+    }).join('');
+  } else if (!nameHtml) {
+    codeHtml = '<div class="hint">没有找到包含「' + esc(q) + '」的函数名或代码。</div>';
+  }
+  box.innerHTML = nameHtml + codeHtml;
   markActive();
 }
-function doSearch() {
-  const q = $('q').value.trim();
-  lastQuery = q;
-  const terms = splitTerms(q);
-  if (!terms.length) { $('results').innerHTML = hintHTML(); if (findCtl) findCtl.abort(); return; }
-  if (!IDX && scope !== 'code') { $('results').innerHTML = '<div class="hint">正在加载函数列表…</div>'; }
-  renderSearch(q, terms, null);
-  if (scope !== 'name') runFind(q, terms);
+function hintHTML() {
+  return '<div class="hint">试试搜一个熟悉的词，点一下即可搜索：<br>' +
+    '<code>g_battleContext</code> <code>g_enemy</code> <code>RWideHpSetup</code> <code>BadConditionType</code> <code>IsExist Weaker</code> <code>tt[8331]</code>' +
+    '<br><br>小技巧：在代码里按 <kbd>Shift+F12</kbd> 可直接在这里查该符号的全部引用！</div>';
 }
 
-// ------------------------------------------------------------------ browse pane
-let classTree = null;
-function buildTree() {
-  const m = new Map();
-  IDX.names.forEach((n, i) => {
-    const k = n.lastIndexOf('::');
-    let cls;
-    if (k >= 0) cls = n.slice(0, k);
-    else { const ch = n[0] || '?'; cls = '（全局）' + (/[A-Za-z]/.test(ch) ? ch.toUpperCase() : ch) + '…'; }
-    if (!m.has(cls)) m.set(cls, []);
-    m.get(cls).push(i);
-  });
-  classTree = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'zh'));
-}
-const openClasses = new Set();
+// ------------------------------------------------------------------ browse tree
+let openClasses = new Set();
 function renderTree() {
-  if (!IDX) { $('tree').innerHTML = '<div class="hint">正在加载函数列表…</div>'; return; }
-  if (!classTree) buildTree();
+  if (!IDX) return;
   const f = $('bq').value.trim().toLowerCase();
-  let html = '', shown = 0;
-  for (const [cls, ids] of classTree) {
-    const clsHit = !f || cls.toLowerCase().includes(f);
-    const mems = clsHit ? ids : ids.filter(i => IDX.lower[i].includes(f));
-    if (!mems.length) continue;
-    if (++shown > 600) { html += '<div class="empty-note">类太多，请在上方输入筛选。</div>'; break; }
-    const open = openClasses.has(cls) || (f && !clsHit);
-    html += '<div class="tree-cls" data-cls="' + esc(cls) + '"><span class="tw">' + (open ? '▾' : '▸') + '</span>' +
-      '<span>' + highlight(cls, f ? [f] : []) + '</span><span class="c">' + mems.length + '</span></div>';
+  const groups = new Map();
+  for (let i = 0; i < IDX.names.length; i++) {
+    const n = IDX.names[i];
+    if (f && !IDX.lower[i].includes(f)) continue;
+    const k = n.lastIndexOf('::');
+    const g = k < 0 ? '全局函数' : n.slice(0, k);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(i);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === '全局函数' ? -1 : b === '全局函数' ? 1 : a.localeCompare(b)));
+  let html = '';
+  const maxGroups = f ? 200 : 1200;
+  for (const g of keys.slice(0, maxGroups)) {
+    const mems = groups.get(g);
+    const open = f ? (keys.length <= 20 || openClasses.has(g)) : openClasses.has(g);
+    html += '<div class="tree-cls" data-cls="' + esc(g) + '"><span class="tw">' + (open ? '▾' : '▸') + '</span><span>' +
+      highlight(g, f ? [f] : []) + '</span><span class="c">' + mems.length + '</span></div>';
     if (open) {
-      const lim = mems.slice(0, 400);
+      const lim = mems.slice(0, 300);
       html += lim.map(i => '<div class="item tree-mem" data-id="' + i + '"><div class="nm">' +
         highlight(splitName(IDX.names[i])[1], f ? [f] : []) + flagTags(i) + '</div></div>').join('');
       if (mems.length > lim.length) html += '<div class="empty-note tree-mem">还有 ' + (mems.length - lim.length) + ' 个，请筛选。</div>';
@@ -545,14 +902,15 @@ function renderPatches() {
   $('patches').innerHTML = s.patches.length ? '<div class="group">' + (s.read_only ? '已保存的注释' : 'patches 目录') + '</div>' + s.patches.map(p => {
     const ids = IDX && IDX.byName.get(p.name);
     const mOrd = /__(\d+)\.jaf$/.exec(p.file || '');
-    const ord = mOrd ? Number(mOrd[1]) : 0;
+    const ord = p.ord !== undefined ? p.ord : (mOrd ? Number(mOrd[1]) : 0);
     const targetId = ids ? (ids[ord] !== undefined ? ids[ord] : ids[0]) : null;
     const k = p.kind;
     return '<div class="item" data-name="' + esc(p.name) + '"' + (targetId !== null ? ' data-id="' + targetId + '"' : '') + '><div class="nm">' +
-      nameHTML(p.name, []) +
+      nameHTML(p.name, []) + (ord > 0 ? '<span class="tag">#' + (ord + 1) + '</span>' : '') +
       (k === 'comment' ? '<span class="tag rtok">注释</span>' : k === 'stale' ? '<span class="tag bad">注释已过期</span>' :
+        k === 'conflict' ? '<span class="tag bad">基底冲突</span>' :
         k === 'new' ? '<span class="tag mod">新函数</span>' : '<span class="tag mod">补丁</span>') +
-      (!s.read_only && s.pending.includes(p.name) ? '<span class="tag stub">未部署</span>' : '') + '</div></div>';
+      (!s.read_only && (s.pending.includes(p.file) || s.pending.includes(p.name)) ? '<span class="tag stub">未部署</span>' : '') + '</div></div>';
   }).join('') : '<div class="hint">' + (s.read_only ? '还没有保存注释。打开函数添加 // 或 /* */ 注释后点「保存注释」即可（不改动游戏代码）。' : '还没有补丁。打开函数修改后「保存补丁」即可；写新函数用右上角「新建函数」。') + '</div>';
   markActive();
 }
@@ -576,47 +934,195 @@ function markActive() {
     el.classList.toggle('active', !!cur && el.dataset.id == cur.id));
 }
 
+// ------------------------------------------------------------------ VS Code Editor Commands
+function toggleLineComment(cm) {
+  const from = cm.getCursor('from').line, to = cm.getCursor('to').line;
+  let allCmt = true;
+  for (let i = from; i <= to; i++) {
+    const l = cm.getLine(i);
+    if (l.trim() && !/^\s*\/\//.test(l)) { allCmt = false; break; }
+  }
+  cm.operation(() => {
+    for (let i = from; i <= to; i++) {
+      const l = cm.getLine(i);
+      if (allCmt) {
+        const m = /^(\s*)\/\/\s?/.exec(l);
+        if (m) cm.replaceRange(m[1], { line: i, ch: 0 }, { line: i, ch: m[0].length });
+      } else if (l.trim()) {
+        const m = /^(\s*)/.exec(l);
+        cm.replaceRange('// ', { line: i, ch: m[1].length });
+      }
+    }
+  });
+}
+function moveLines(cm, dir) {
+  const from = cm.getCursor('from').line, to = cm.getCursor('to').line;
+  if (dir < 0 && from === 0) return;
+  if (dir > 0 && to >= cm.lineCount() - 1) return;
+  cm.operation(() => {
+    const swapLn = dir < 0 ? from - 1 : to + 1;
+    const swapTxt = cm.getLine(swapLn);
+    const block = [];
+    for (let i = from; i <= to; i++) block.push(cm.getLine(i));
+    const start = Math.min(from, swapLn), end = Math.max(to, swapLn);
+    const next = dir < 0 ? [...block, swapTxt] : [swapTxt, ...block];
+    cm.replaceRange(next.join('\n'), { line: start, ch: 0 }, { line: end, ch: cm.getLine(end).length });
+    cm.setSelection({ line: from + dir, ch: 0 }, { line: to + dir, ch: cm.getLine(to + dir).length });
+  });
+}
+function deleteLines(cm) {
+  const from = cm.getCursor('from').line, to = cm.getCursor('to').line;
+  cm.operation(() => {
+    if (to + 1 < cm.lineCount()) {
+      cm.replaceRange('', { line: from, ch: 0 }, { line: to + 1, ch: 0 });
+    } else if (from > 0) {
+      cm.replaceRange('', { line: from - 1, ch: cm.getLine(from - 1).length }, { line: to, ch: cm.getLine(to).length });
+    } else {
+      cm.replaceRange('', { line: 0, ch: 0 }, { line: 0, ch: cm.getLine(0).length });
+    }
+  });
+}
+function selectNextOccurrence(cm) {
+  const sels = cm.listSelections();
+  const last = sels[sels.length - 1];
+  let word = cm.getRange(last.from(), last.to());
+  if (!word) {
+    const tok = cm.findWordAt(last.head);
+    cm.setSelection(tok.anchor, tok.head);
+    return;
+  }
+  const cur = cm.getSearchCursor(word, last.to());
+  if (!cur.findNext()) {
+    const cur2 = cm.getSearchCursor(word, { line: 0, ch: 0 });
+    if (!cur2.findNext()) return;
+    if (sels.some(s => s.from().line === cur2.from().line && s.from().ch === cur2.from().ch)) return;
+    cm.addSelection(cur2.from(), cur2.to());
+  } else {
+    if (sels.some(s => s.from().line === cur.from().line && s.from().ch === cur.from().ch)) return;
+    cm.addSelection(cur.from(), cur.to());
+  }
+}
+
+// 智能自动括号/引号配对
+const PAIRS = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'" };
+const CLOSERS = new Set([')', ']', '}', '"', "'"]);
+
 // ------------------------------------------------------------------ editor
 function makeEditor(text) {
+  hideAllPopups();
   const wrap = $('editorwrap');
   [...wrap.children].forEach(el => { if (el.id !== 'loading') el.remove(); });
   termOverlay = null;
+  diagMarks = []; diagWidgets = [];
   if (CM) {
     plain = null;
     const host = document.createElement('div');
     host.style.height = '100%';
     wrap.insertBefore(host, $('loading'));
     editor = CM(host, {
-      value: text, mode: 'text/x-csrc', lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: true,
+      value: text, mode: 'text/x-jaf', lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: true,
       matchBrackets: true, lineWrapping: false, styleActiveLine: true, foldGutter: true,
       gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter'],
       highlightSelectionMatches: { minChars: 2, showToken: false, annotateScrollbar: true },
       phrases: { 'Search:': '查找：', 'Replace:': '替换：', 'With:': '替换为：', 'Replace?': '替换？',
         'Yes': '是', 'No': '否', 'All': '全部', 'Stop': '停止', 'Jump to line:': '跳到行：',
         '(Use line:column or scroll% syntax)': '（行号，或 行:列）', '(Use /re/ syntax for regexp search)': '（用 /re/ 写正则）' },
-      extraKeys: { 'Ctrl-S': () => save(), 'Ctrl-Enter': () => check(), 'Ctrl-F': 'findPersistent',
-        'Ctrl-Q': cm => cm.foldCode(cm.getCursor()) },
+      extraKeys: {
+        'Ctrl-S': () => save(),
+        'Ctrl-Enter': () => check(),
+        'Ctrl-F': 'findPersistent',
+        'Ctrl-Q': cm => cm.foldCode(cm.getCursor()),
+        'Ctrl-Space': () => triggerComplete(true),
+        'F12': () => gotoDefinitionAtCursor(),
+        'Shift-F12': () => findReferencesAtCursor(),
+        'Ctrl-/': cm => toggleLineComment(cm),
+        'Alt-Up': cm => moveLines(cm, -1),
+        'Alt-Down': cm => moveLines(cm, 1),
+        'Ctrl-Shift-K': cm => deleteLines(cm),
+        'Ctrl-D': cm => selectNextOccurrence(cm),
+        'Up': cm => acOpen ? acMove(-1) : CM.Pass,
+        'Down': cm => acOpen ? acMove(1) : CM.Pass,
+        'PageUp': cm => acOpen ? acMove(-8) : CM.Pass,
+        'PageDown': cm => acOpen ? acMove(8) : CM.Pass,
+        'Enter': cm => acOpen ? acAccept() : CM.Pass,
+        'Tab': cm => acOpen ? acAccept() : CM.Pass,
+        'Esc': cm => { if (acOpen || sigOpen || hoverOpen || defOpen) { hideAllPopups(); } else return CM.Pass; },
+      },
     });
-    editor.on('change', () => { updateButtons(); outlineDirty(); });
+    editor.on('change', (cm, chg) => {
+      updateButtons();
+      renderTabs();
+      outlineDirty();
+      if (chg.origin === '+input') {
+        const ins = chg.text.join('\n');
+        // 自动配对闭合括号与引号
+        if (ins.length === 1 && PAIRS[ins] && !cm.somethingSelected()) {
+          const c = cm.getCursor();
+          const line = cm.getLine(c.line);
+          const nextCh = line[c.ch] || '';
+          if ((ins === '"' || ins === "'") && nextCh === ins) {
+            cm.replaceRange('', c, { line: c.line, ch: c.ch + 1 }, '+auto');
+          } else if (!nextCh || /[\s),;\]}]/.test(nextCh)) {
+            cm.replaceRange(PAIRS[ins], c, c, '+auto');
+            cm.setCursor(c);
+          }
+        } else if (ins.length === 1 && CLOSERS.has(ins) && !PAIRS[ins]) {
+          const c = cm.getCursor();
+          const line = cm.getLine(c.line);
+          if (line[c.ch] === ins) {
+            cm.replaceRange('', c, { line: c.line, ch: c.ch + 1 }, '+auto');
+          }
+        }
+        // 自动触发补全 / 参数提示
+        if (ins === '.' || ins === ':' || ins === '(' || ins === ',') {
+          if (ins === '.' || (ins === ':' && cm.getLine(cm.getCursor().line).slice(0, cm.getCursor().ch).endsWith('::'))) {
+            triggerComplete(false);
+          } else if (ins === '(' || ins === ',') {
+            hideAC();
+            triggerSignature();
+          }
+        } else if (ins === ')') {
+          hideSig();
+        } else if (acOpen && /^[0-9A-Za-z_\u0080-\uffff]$/.test(ins)) {
+          debouncedComplete();
+        } else if (acOpen) {
+          hideAC();
+        }
+      } else if (chg.origin === '+delete') {
+        if (acOpen) debouncedComplete();
+        if (sigOpen) debouncedSig();
+      }
+    });
+    editor.on('cursorActivity', () => {
+      updateStatusBar();
+      if (sigOpen) debouncedSig();
+    });
+    editor.on('scroll', () => { hideHover(); if (acOpen) positionAC(); if (sigOpen) positionSig(); });
+    editor.on('blur', () => { setTimeout(() => { if (!popupMouseDown) hideAC(); }, 120); });
+
+    // Hover + Ctrl+Click 跳转定义
+    const dom = editor.getWrapperElement();
+    dom.addEventListener('mousemove', onEditorMouseMove);
+    dom.addEventListener('mouseleave', () => { clearTimeout(hoverTimer); });
+    dom.addEventListener('mousedown', onEditorMouseDown, true);
   } else {
     editor = null;
     plain = document.createElement('textarea');
     plain.id = 'plain'; plain.spellcheck = false; plain.value = text;
-    plain.addEventListener('input', () => { updateButtons(); outlineDirty(); });
-    plain.addEventListener('keydown', e => {
-      if (e.key === 'Tab') { e.preventDefault(); const s = plain.selectionStart;
-        plain.setRangeText('\t', s, plain.selectionEnd, 'end'); updateButtons(); }
-    });
+    plain.addEventListener('input', () => { updateButtons(); renderTabs(); outlineDirty(); });
     wrap.insertBefore(plain, $('loading'));
   }
+  updateStatusBar();
 }
 function showWelcome() {
+  hideAllPopups();
   const wrap = $('editorwrap');
   [...wrap.children].forEach(el => { if (el.id !== 'loading') el.remove(); });
   editor = null; plain = null;
 }
-function gotoLine(line, terms) {
+function gotoLine(line, terms, ch) {
   const ln = Math.max(1, line | 0) - 1;
+  const col = Math.max(0, ch | 0);
   if (editor) {
     if (termOverlay) { editor.removeOverlay(termOverlay); termOverlay = null; }
     if (terms && terms.length) {
@@ -630,28 +1136,45 @@ function gotoLine(line, terms) {
       } };
       editor.addOverlay(termOverlay);
     }
-    editor.setCursor({ line: ln, ch: 0 });
-    const top = editor.charCoords({ line: ln, ch: 0 }, 'local').top;
+    const clampedLn = Math.min(ln, Math.max(0, editor.lineCount() - 1));
+    editor.setCursor({ line: clampedLn, ch: col });
+    const top = editor.charCoords({ line: clampedLn, ch: col }, 'local').top;
     editor.scrollTo(null, Math.max(0, top - editor.getScrollInfo().clientHeight / 3));
-    const h = editor.addLineClass(ln, 'background', 'flashline');
-    setTimeout(() => editor && editor.removeLineClass(h, 'background', 'flashline'), 1700);
+    const h = editor.addLineClass(clampedLn, 'background', 'flashline');
+    setTimeout(() => editor && editor.removeLineClass(h, 'background', 'flashline'), 1500);
     editor.focus();
-  } else if (plain) {
-    const lines = plain.value.split('\n');
-    let pos = 0; for (let i = 0; i < ln && i < lines.length; i++) pos += lines[i].length + 1;
-    plain.focus(); plain.setSelectionRange(pos, pos);
-    plain.scrollTop = Math.max(0, ln * 20.9 - plain.clientHeight / 3);
   }
+}
+
+function updateStatusBar() {
+  if (STATUS) {
+    $('sbMode').textContent = STATUS.read_only ? '● 只读浏览模式' : '✎ 安全可编辑模式';
+  }
+  $('sbFile').textContent = cur ? (cur.file ? cur.file : (cur.is_new ? '新函数补丁' : '')) : '';
+  if (editor) {
+    const c = editor.getCursor();
+    $('sbPos').textContent = '行 ' + (c.line + 1) + ', 列 ' + (c.ch + 1);
+  } else {
+    $('sbPos').textContent = '';
+  }
+  $('sbProb').textContent = (lastDiags.length ? '✕ ' + lastDiags.length + ' 错误' : '✓ 0 问题');
 }
 
 function updateButtons() {
   const has = !!cur;
+  const isConflict = !!(cur && cur.patched && cur.kind === 'conflict');
   $('btnCheck').disabled = !has || busy;
-  $('btnSave').disabled = !has || busy || !isDirty();
+  if ($('btnCheckAll')) $('btnCheckAll').disabled = busy;
+  $('btnSave').disabled = !has || busy || (!isDirty() && !isConflict);
   $('btnRevert').disabled = !has || busy || !(cur && (cur.patched || isDirty()));
   $('btnOutline').disabled = !has; $('btnJam').disabled = !has;
+  $('btnDiff').disabled = !has || !!(cur && cur.is_new);
   $('btnBuild').disabled = busy; $('btnDeploy').disabled = busy; $('btnRefresh').disabled = busy;
+  if ($('btnWriteback')) $('btnWriteback').disabled = busy || !(STATUS && STATUS.out_jam_exists);
   $('progress').classList.toggle('on', busy);
+  if (STATUS) {
+    $('btnSave').textContent = STATUS.read_only ? '保存注释' : (isConflict ? '确认解决冲突并保存' : '保存补丁');
+  }
   if (!cur) { $('fname').innerHTML = '<span class="none">未打开函数</span>'; return; }
   const [c, n] = splitName(cur.name);
   let tags = '';
@@ -663,23 +1186,37 @@ function updateButtons() {
     return;
   }
   if (cur.stub) tags += '<span class="tag stub">无法反编译</span>';
-  if (cur.rt === 'ok') tags += '<span class="tag rtok" title="原样重新编译后与原版代码等价">往返验证通过</span>';
-  else if (cur.rt === 'diff') tags += '<span class="tag stub" title="原样重新编译后与原版代码不一致">往返验证未通过</span>';
-  else if (cur.rt) tags += '<span class="tag stub" title="含编译器暂不支持的写法">暂不支持编译</span>';
-  if (cur.patched && cur.kind === 'comment') tags += '<span class="tag rtok" title="只加了注释，构建时不会重新编译">注释补丁</span>';
-  else if (cur.patched && cur.kind === 'stale') tags += '<span class="tag bad" title="原函数后来变了，构建时不会应用">注释补丁已过期</span>';
+  if (cur.rt === 'ok') tags += '<span class="tag rtok" title="原样重编译后与原版代码等价">往返通过</span>';
+  else if (cur.rt === 'diff') tags += '<span class="tag stub" title="原样重编译后与原版代码不一致">往返未通过</span>';
+  else if (cur.rt) tags += '<span class="tag stub" title="含编译器暂不支持的写法">暂不支持</span>';
+  if (cur.patched && cur.kind === 'comment') tags += '<span class="tag rtok">注释补丁</span>';
+  else if (cur.patched && cur.kind === 'stale') tags += '<span class="tag bad">注释已过期</span>';
+  else if (cur.patched && cur.kind === 'conflict') tags += '<span class="tag bad">基底冲突</span>';
   else if (cur.patched) tags += '<span class="tag mod">已有补丁</span>';
   if (isDirty()) tags += '<span class="tag">未保存</span>';
-  if (cur.dup) tags += '<span class="tag">同名第 ' + (cur.ord + 1) + ' 个</span>';
-  $('fname').innerHTML = (c ? '<span class="cls">' + esc(c) + '</span>' : '') + '<span class="fn">' + esc(n) + '</span>' + tags;
+  if (cur.twin) tags += '<span class="tag" title="同名同参成对方法（如 const / 非 const），支持定向编辑">同名成对 #' + (cur.sig_ord + 1) + '</span>';
+  else if (cur.dup) tags += '<span class="tag">同名 #' + (cur.ord + 1) + '</span>';
+  const clsPure = c ? c.split('::')[0] : '';
+  $('fname').innerHTML = (c ? '<span class="cls" title="点击查看类定义" data-sym="' + esc(clsPure) + '">' + esc(c) + '</span>' : '') +
+    '<span class="fn">' + esc(n) + '</span>' + tags;
 }
 
+// ------------------------------------------------------------------ openFunc (Multi-tab!)
 let openSeq = 0;
 async function openFunc(id, opts) {
   opts = opts || {};
   id = Number(id);
-  if (cur && cur.id === id && !opts.reload) { if (opts.line) gotoLine(opts.line, opts.terms); return; }
-  if (isDirty() && !confirm('当前函数有未保存的修改，确定放弃？')) return;
+  const key = 'fn:' + id;
+  if (!opts.noNav && cur && cur.id !== null && cur.id !== undefined && editor) {
+    const c = editor.getCursor();
+    pushNav(cur.id, c.line + 1, c.ch);
+  }
+  const existing = tabs.find(t => t.key === key);
+  if (existing && !opts.reload) {
+    activateTab(key, opts);
+    if (!opts.noNav) pushNav(id, opts.line || (existing.cursor ? existing.cursor.line + 1 : 1), opts.ch || 0);
+    return;
+  }
   const seq = ++openSeq;
   let f = fcache.get(id);
   if (!f || opts.reload) {
@@ -690,37 +1227,475 @@ async function openFunc(id, opts) {
     fcache.set(id, f);
   }
   if (seq !== openSeq) return;
-  cur = f; saved = f.source; jamFor = null;
-  makeEditor(f.source);
-  openDrawer(false);          // 换函数时把输出收起来，代码区占满
+  if (activeTabKey) syncActiveTabDraft();
+  if (existing) {
+    existing.cur = f; existing.saved = f.source; existing.draft = f.source;
+    existing.name = f.name; existing.ord = f.ord || 0;
+  } else {
+    tabs.push({
+      key, id: f.id, is_new: !!f.is_new, file: f.file, name: f.name, ord: f.ord || 0,
+      cur: f, saved: f.source, draft: f.source, scrollTop: 0, cursor: { line: 0, ch: 0 },
+    });
+  }
+  activateTab(key, opts);
   pushRecent(f);
-  markActive();
+  if (!opts.noNav) pushNav(id, opts.line || 1, opts.ch || 0);
   if (f.stub) {
-    setOut('这个函数无法反编译（通常是手写汇编改过的函数），这里只有它的原型。要用 JAF 接管它：把末尾的分号换成 { ... } 函数体，照着「字节码」重写逻辑。', 'warn');
+    setOut('这个函数无法反编译，仅显示原型。', 'warn');
     showPanel('jam');
+  } else if (f.kind === 'conflict' || f.kind === 'stale') {
+    setOut(f.rt_note || '基底源码已更新，请对照右侧「对比基底」核对。', 'bad', { open: true });
+    showPanel('diff');
   } else {
     const note = f.is_new ? (f.rt_note || '') :
-      (f.patched ? (f.kind === 'comment' ? '已载入注释补丁。' : '已载入补丁版本。') + '「还原」可回到原始源码。' : '') + (f.rt_note || '');
+      (f.patched ? (f.kind === 'comment' ? '已载入注释补丁。' : '已载入补丁版本。') : '') + (f.rt_note || '');
     setOut(note || '已打开 ' + f.name, '', { quiet: true });
   }
-  updateButtons();
-  if (panel && !$('sidepanel').classList.contains('on')) showPanel(panel); else refreshPanel();
-  if (opts.line) setTimeout(() => gotoLine(opts.line, opts.terms), 0);
-  if (location.hash !== '#' + encodeURIComponent(f.name)) history.replaceState(null, '', '#' + encodeURIComponent(f.name) + (f.ord ? '~' + f.ord : ''));
 }
 
-// ------------------------------------------------------------------ side panel: outline / bytecode
+// ------------------------------------------------------------------ IDE Intelligence: Autocomplete, Signature, Hover, Definition
+let acOpen = false, acItems = [], acSel = 0, acFromCh = 0, acLine = 0, acSeq = 0;
+let sigOpen = false, sigSeq = 0;
+let hoverOpen = false, hoverTimer = null, hoverSeq = 0, hoverData = null;
+let defOpen = false, defTargets = [], defSel = 0;
+let popupMouseDown = false;
+let ctrlDown = false;
+
+function hideAC() { acOpen = false; $('acPopup').classList.remove('on'); }
+function hideSig() { sigOpen = false; $('sigPopup').classList.remove('on'); }
+function hideHover() { hoverOpen = false; hoverData = null; $('hoverPopup').classList.remove('on'); }
+function hideDef() { defOpen = false; $('defPicker').classList.remove('on'); }
+function hideAllPopups() { hideAC(); hideSig(); hideHover(); hideDef(); }
+
+const KIND_BADGE = {
+  method: 'M', func: 'F', prop: 'P', field: 'V', var: 'V', global: 'G',
+  class: 'C', interface: 'I', enum: 'E', enum_val: 'E', hll: 'H', type: 'T', keyword: 'K',
+};
+
+function positionAC() {
+  if (!editor || !acOpen) return;
+  const coords = editor.cursorCoords(true, 'window');
+  const pop = $('acPopup');
+  const w = Math.min(460, window.innerWidth - 20);
+  const h = 300;
+  let left = Math.min(coords.left, window.innerWidth - w - 12);
+  let top = coords.bottom + 4;
+  if (top + h > window.innerHeight - 24) top = Math.max(8, coords.top - h - 4);
+  pop.style.left = Math.max(8, left) + 'px';
+  pop.style.top = top + 'px';
+}
+function renderAC() {
+  const list = $('acList');
+  list.innerHTML = acItems.map((it, i) => {
+    const b = KIND_BADGE[it.kind] || 'S';
+    return '<div class="ac-row' + (i === acSel ? ' sel' : '') + '" data-idx="' + i + '">' +
+      '<span class="ac-badge ac-k-' + esc(it.kind) + '">' + b + '</span>' +
+      '<span class="ac-lbl">' + esc(it.label) + '</span>' +
+      '<span class="ac-det">' + esc(it.detail || '') + '</span></div>';
+  }).join('');
+  const curIt = acItems[acSel];
+  $('acDoc').textContent = curIt ? (curIt.doc || curIt.detail || curIt.label) : '';
+  $('acDoc').style.display = curIt && (curIt.doc || curIt.detail) ? '' : 'none';
+  const selEl = list.querySelector('.sel');
+  if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+}
+function acMove(delta) {
+  if (!acItems.length) return;
+  acSel = (acSel + delta + acItems.length) % acItems.length;
+  renderAC();
+}
+function acAccept() {
+  if (!acOpen || !editor || !acItems[acSel]) return;
+  const it = acItems[acSel];
+  const c = editor.getCursor();
+  const ins = it.insertText || it.label;
+  editor.replaceRange(ins, { line: acLine, ch: acFromCh }, { line: c.line, ch: c.ch }, '+complete');
+  if (ins.endsWith('(')) {
+    const nc = editor.getCursor();
+    editor.replaceRange(')', nc, nc, '+auto');
+    editor.setCursor(nc);
+    hideAC();
+    triggerSignature();
+  } else {
+    hideAC();
+  }
+  editor.focus();
+}
+async function triggerComplete(manual) {
+  if (!editor || !cur) return;
+  const seq = ++acSeq;
+  const c = editor.getCursor();
+  const r = await post('/api/ide/complete', {
+    source: editor.getValue(), line: c.line, ch: c.ch, func_name: cur.name || '',
+  });
+  if (seq !== acSeq || !editor) return;
+  if (!r.items || !r.items.length) { hideAC(); return; }
+  // 只有 1 个完全一致项且非手动触发时自动收起
+  if (!manual && r.items.length === 1 && r.items[0].label === editor.getLine(c.line).slice(r.from_ch, r.to_ch)) {
+    hideAC(); return;
+  }
+  acItems = r.items; acSel = 0; acFromCh = r.from_ch; acLine = c.line;
+  acOpen = true;
+  $('acPopup').classList.add('on');
+  renderAC();
+  positionAC();
+}
+const debouncedComplete = debounce(() => triggerComplete(false), 75);
+
+function positionSig() {
+  if (!editor || !sigOpen) return;
+  const coords = editor.cursorCoords(true, 'window');
+  const pop = $('sigPopup');
+  const w = Math.min(680, window.innerWidth - 24);
+  let left = Math.min(coords.left, window.innerWidth - w - 12);
+  let top = coords.top - pop.offsetHeight - 6;
+  if (top < 8) top = coords.bottom + 6;
+  pop.style.left = Math.max(8, left) + 'px';
+  pop.style.top = top + 'px';
+}
+async function triggerSignature() {
+  if (!editor || !cur) return;
+  const seq = ++sigSeq;
+  const c = editor.getCursor();
+  const r = await post('/api/ide/signature', {
+    source: editor.getValue(), line: c.line, ch: c.ch, func_name: cur.name || '',
+  });
+  if (seq !== sigSeq || !editor) return;
+  if (!r.found || !r.signatures || !r.signatures.length) { hideSig(); return; }
+  const ap = r.active_param || 0;
+  $('sigPopup').innerHTML = r.signatures.slice(0, 4).map(s => {
+    const ps = s.params.map((p, idx) => idx === ap ? '<span class="sig-active">' + esc(p) + '</span>' : esc(p)).join(', ');
+    return '<div class="sig-line">' + (s.ret ? '<span style="color:var(--syn-type)">' + esc(s.ret) + '</span> ' : '') +
+      '<span style="color:var(--syn-fn)">' + esc(s.name) + '</span>(' + ps + ')</div>';
+  }).join('');
+  sigOpen = true;
+  $('sigPopup').classList.add('on');
+  positionSig();
+}
+const debouncedSig = debounce(triggerSignature, 80);
+
+function onEditorMouseMove(e) {
+  if (!editor || !cur) return;
+  const isCtrl = e.ctrlKey || e.metaKey;
+  $('editorwrap').classList.toggle('ctrl-hover', isCtrl);
+  clearTimeout(hoverTimer);
+  if (acOpen || defOpen) return;
+  const x = e.clientX, y = e.clientY;
+  hoverTimer = setTimeout(() => triggerHoverAt(x, y), 260);
+}
+async function triggerHoverAt(clientX, clientY) {
+  if (!editor || !cur || acOpen || defOpen) return;
+  const pos = editor.coordsChar({ left: clientX, top: clientY }, 'window');
+  if (!pos || pos.outside) { hideHover(); return; }
+  const seq = ++hoverSeq;
+  const r = await post('/api/ide/hover', {
+    source: editor.getValue(), line: pos.line, ch: pos.ch, func_name: cur.name || '',
+  });
+  if (seq !== hoverSeq || !editor) return;
+  if (!r.found) { hideHover(); return; }
+  hoverData = { r, pos };
+  const rtBadge = r.func_rt === 'ok' ? '<span class="tag rtok">往返通过</span>' :
+                  r.func_rt === 'diff' ? '<span class="tag stub">未验证</span>' : '';
+  const acts = [];
+  if (r.can_goto_func || r.local_line || r.symbol_name) acts.push('<a data-hact="def">跳转定义 (F12)</a>');
+  if (r.word) acts.push('<a data-hact="refs">查找引用 (Shift+F12)</a>');
+  if (r.symbol_name) acts.push('<a data-hact="sym">查看类型 ' + esc(r.symbol_name) + '</a>');
+  $('hoverPopup').innerHTML =
+    '<div class="h-sigs">' + r.sigs.map(esc).join('\n') + '</div>' +
+    '<div class="h-det">' + esc(r.detail) + rtBadge + '</div>' +
+    (acts.length ? '<div class="h-acts">' + acts.join('') + '</div>' : '');
+  hoverOpen = true;
+  const pop = $('hoverPopup');
+  pop.classList.add('on');
+  let left = Math.min(clientX + 8, window.innerWidth - pop.offsetWidth - 14);
+  let top = clientY + 16;
+  if (top + pop.offsetHeight > window.innerHeight - 24) top = Math.max(8, clientY - pop.offsetHeight - 10);
+  pop.style.left = Math.max(8, left) + 'px';
+  pop.style.top = top + 'px';
+}
+
+function onEditorMouseDown(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.button !== 0 || !editor || !cur) return;
+  const pos = editor.coordsChar({ left: e.clientX, top: e.clientY }, 'window');
+  if (!pos || pos.outside) return;
+  e.preventDefault();
+  gotoDefinitionAt(pos.line, pos.ch, e.clientX, e.clientY);
+}
+function gotoDefinitionAtCursor() {
+  if (!editor || !cur) return;
+  const c = editor.getCursor();
+  const xy = editor.cursorCoords(true, 'window');
+  gotoDefinitionAt(c.line, c.ch, xy.left, xy.bottom);
+}
+async function gotoDefinitionAt(line, ch, px, py) {
+  hideAllPopups();
+  const r = await post('/api/ide/definition', {
+    source: editor.getValue(), line, ch, func_name: cur.name || '',
+  });
+  if (!r.found) { setOut('未找到光标处符号的定义。', 'warn', { quiet: true }); return; }
+  if (r.target_type === 'local') {
+    pushNav(cur.id, line + 1, ch);
+    gotoLine(r.line);
+    setOut('已跳转到局部变量/参数 ' + r.title + ' 声明（第 ' + r.line + ' 行）。', '', { quiet: true });
+    return;
+  }
+  if (r.target_type === 'symbol') {
+    openSymbolInspector(r.symbol_name, r.member_line);
+    return;
+  }
+  if (r.target_type === 'funcs') {
+    if (r.targets.length === 1) {
+      await openFunc(r.targets[0].id);
+      return;
+    }
+    defTargets = r.targets; defSel = 0; defOpen = true;
+    $('dpHead').textContent = r.title + '（共 ' + r.targets.length + ' 个重载/访问器，点击跳转）';
+    $('dpList').innerHTML = defTargets.map((t, i) =>
+      '<div class="dp-row' + (i === 0 ? ' sel' : '') + '" data-idx="' + i + '">' +
+      '<div>' + esc(t.sig) + '</div><div class="dp-meta">' + esc(t.file) + ' 第 ' + t.line + ' 行' +
+      (t.ord ? ' · 同名 #' + (t.ord + 1) : '') + '</div></div>'
+    ).join('');
+    const pop = $('defPicker');
+    pop.classList.add('on');
+    let left = Math.min(px || 200, window.innerWidth - pop.offsetWidth - 14);
+    let top = (py || 180) + 8;
+    if (top + 280 > window.innerHeight - 24) top = Math.max(8, (py || 180) - 260);
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.top = top + 'px';
+  }
+}
+
+function findReferencesAtCursor(explicitWord) {
+  let word = explicitWord || '';
+  if (!word && editor) {
+    word = editor.getSelection().trim();
+    if (!word) {
+      const tok = editor.findWordAt(editor.getCursor());
+      word = editor.getRange(tok.anchor, tok.head).trim();
+    }
+  }
+  if (!word) return;
+  hideAllPopups();
+  showPane('search');
+  scope = 'code'; store.set('scope', 'code');
+  document.querySelectorAll('#scope button').forEach(x => x.classList.toggle('on', x.dataset.scope === 'code'));
+  $('q').value = word;
+  doSearch();
+}
+
+// ------------------------------------------------------------------ Symbol Inspector Panel (右侧「类型」面板)
+async function openSymbolInspector(name, highlightLine) {
+  if (!name) return;
+  curSymName = name;
+  $('symQ').value = name;
+  showPanel('sym');
+  const wrap = $('symwrap');
+  wrap.innerHTML = '<div class="hint">正在加载 ' + esc(name) + ' 定义…</div>';
+  const r = await get('/api/ide/symbol?name=' + encodeURIComponent(name));
+  if (!r.found) {
+    wrap.innerHTML = '<div class="hint">未找到类型/符号「' + esc(name) + '」。</div>';
+    return;
+  }
+  let html = '';
+  if (r.kind === 'class' || r.kind === 'interface' || r.kind === 'struct') {
+    html += '<div class="sym-head"><div class="stitle">' + esc(r.kind + ' ' + r.name) + '</div>' +
+      '<div class="smeta">classes.jaf 第 ' + r.start_line + '–' + r.end_line + ' 行 · ' +
+      r.members.length + ' 成员 / ' + r.props.length + ' 属性 / ' + r.methods.length + ' 方法' +
+      (r.implements && r.implements.length ? '<br>implements ' + r.implements.map(im =>
+        '<a style="color:var(--accent);cursor:pointer" data-sym="' + esc(im) + '">' + esc(im) + '</a>').join(', ') : '') +
+      '</div></div>';
+    if (r.props.length) {
+      html += '<div class="sym-sec">属性 (' + r.props.length + ')</div>';
+      html += r.props.map(p => {
+        const fid = p.get_id !== null ? p.get_id : p.set_id;
+        return '<div class="sym-row' + (fid !== null ? ' clickable' : '') + '"' + (fid !== null ? ' data-fid="' + fid + '"' : '') + '>' +
+          '<span class="st">' + esc(p.type) + '</span> <span class="sn">' + esc(p.name) + '</span>' +
+          '<span class="sp">' + (p.get_sig && p.set_sig ? 'get/set' : p.get_sig ? 'get' : 'set') + '</span>' +
+          (fid !== null ? '<span class="slink">源码 →</span>' : '') + '</div>';
+      }).join('');
+    }
+    if (r.members.length) {
+      html += '<div class="sym-sec">成员变量 (' + r.members.length + ')</div>';
+      html += r.members.map(m =>
+        '<div class="sym-row' + (highlightLine === m.line ? ' flashline' : '') + '">' +
+        '<span class="st">' + esc(m.type) + '</span> <span class="sn">' + esc(m.name) + '</span></div>'
+      ).join('');
+    }
+    if (r.methods.length) {
+      html += '<div class="sym-sec">方法 (' + r.methods.length + ')</div>';
+      html += r.methods.map(m =>
+        '<div class="sym-row' + (m.func_id !== null ? ' clickable' : '') + '"' + (m.func_id !== null ? ' data-fid="' + m.func_id + '"' : '') + '>' +
+        '<span class="st">' + esc(m.ret) + '</span> <span class="sn">' + esc(m.name) + '</span>' +
+        '<span class="sp">(' + esc(m.params_raw) + ')</span>' +
+        (m.func_id !== null ? '<span class="slink">源码 →</span>' : '') + '</div>'
+      ).join('');
+    }
+  } else if (r.kind === 'enum') {
+    html += '<div class="sym-head"><div class="stitle">enum ' + esc(r.name) + '</div>' +
+      '<div class="smeta">classes.jaf 第 ' + r.start_line + '–' + r.end_line + ' 行 · 共 ' + r.values.length + ' 项</div></div>';
+    html += r.values.map(v => '<div class="sym-row"><span class="sn">' + esc(v.name) + '</span><span class="sp">' + (v.val ? '= ' + esc(v.val) : '') + '</span></div>').join('');
+  } else if (r.kind === 'hll') {
+    html += '<div class="sym-head"><div class="stitle">HLL ' + esc(r.name) + '.hll</div><div class="smeta">引擎原生库 · 共 ' + r.methods.length + ' 个函数</div></div>';
+    html += r.methods.map(m => '<div class="sym-row"><span class="st">' + esc(m.ret) + '</span> <span class="sn">' + esc(m.name) + '</span><span class="sp">(' + esc(m.params_raw) + ')</span></div>').join('');
+  } else if (r.kind === 'global') {
+    html += '<div class="sym-head"><div class="stitle">' + esc(r.name) + '</div><div class="smeta">' + esc(r.file) + ' 第 ' + r.line + ' 行</div></div>' +
+      '<div class="sym-row"><span>' + esc(r.raw) + '</span></div>';
+  }
+  wrap.innerHTML = html;
+}
+
+// ------------------------------------------------------------------ VS Code Quick Open & Command Palette (Ctrl+P / Ctrl+Shift+P / Ctrl+Shift+O)
+let palOpen = false, palItems = [], palSel = 0;
+
+function getCommands() {
+  const ro = STATUS && STATUS.read_only;
+  const cmds = [
+    { label: '主题：切换暗色 / 亮色主题 (VS Code Dark+ / Light+)', meta: '界面', run: () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark') },
+    { label: '编辑：编译检查当前函数', meta: 'Ctrl+Enter', run: () => check() },
+    { label: '编辑：跳转到光标处定义', meta: 'F12', run: () => gotoDefinitionAtCursor() },
+    { label: '编辑：查找光标处符号的所有引用', meta: 'Shift+F12', run: () => findReferencesAtCursor() },
+    { label: '视图：切换右侧「大纲」面板', meta: '侧栏', run: () => showPanel(panel === 'outline' ? null : 'outline') },
+    { label: '视图：切换右侧「字节码 out.jam」面板', meta: '侧栏', run: () => showPanel(panel === 'jam' ? null : 'jam') },
+    { label: '视图：切换右侧「对比基底」Diff 面板', meta: '侧栏', run: () => showPanel(panel === 'diff' ? null : 'diff') },
+    { label: '视图：切换右侧「类型定义」面板', meta: '侧栏', run: () => showPanel(panel === 'sym' ? null : 'sym') },
+    { label: '标签：关闭其他标签页', meta: '标签', run: () => closeOtherTabs() },
+    { label: '导航：后退到上一处', meta: 'Alt+←', run: () => navGo(-1) },
+    { label: '导航：前进到下一处', meta: 'Alt+→', run: () => navGo(1) },
+    { label: '工程：刷新工程（从当前 Rance10.ain 重新反编译）', meta: '工程', run: () => refreshProject() },
+  ];
+  if (!ro) {
+    cmds.splice(2, 0,
+      { label: '构建：一键联动检查全部补丁', meta: '校验', run: () => checkAll() },
+      { label: '构建：应用全部补丁并执行 VM 安全门校验', meta: '构建', run: () => build() },
+      { label: '部署：备份并部署至游戏目录 Rance10.ain', meta: '部署', run: () => deploy() },
+      { label: '闭环：写回 out.jam（含确定性重建与补丁归档）', meta: '写回', run: () => writebackOutjam() },
+      { label: '补丁：新建函数 / 全局变量补丁', meta: '新建', run: () => newFunc() },
+    );
+  }
+  return cmds;
+}
+
+function openPalette(prefill) {
+  hideAllPopups();
+  palOpen = true;
+  $('paletteMask').classList.add('on');
+  const inp = $('paletteIn');
+  inp.value = prefill || '';
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  updatePalette();
+}
+function closePalette() {
+  palOpen = false;
+  $('paletteMask').classList.remove('on');
+  if (editor) editor.focus();
+}
+function updatePalette() {
+  const raw = $('paletteIn').value;
+  palItems = [];
+  if (raw.startsWith('>')) {
+    const q = raw.slice(1).trim().toLowerCase();
+    getCommands().forEach(c => {
+      if (!q || c.label.toLowerCase().includes(q) || c.meta.toLowerCase().includes(q)) {
+        palItems.push({ kind: 'keyword', label: c.label, meta: c.meta, action: c.run });
+      }
+    });
+  } else if (raw.startsWith('@')) {
+    const q = raw.slice(1).trim().toLowerCase();
+    const ol = cur ? parseOutline(getText()) : [];
+    ol.forEach(x => {
+      if (!q || x.tx.toLowerCase().includes(q)) {
+        palItems.push({ kind: 'method', label: x.tx, meta: '第 ' + x.ln + ' 行', action: () => gotoLine(x.ln) });
+      }
+    });
+  } else if (raw.startsWith(':')) {
+    const ln = parseInt(raw.slice(1).trim(), 10);
+    if (cur && ln > 0) {
+      palItems.push({ kind: 'keyword', label: '跳转到第 ' + ln + ' 行', meta: cur.name, action: () => gotoLine(ln) });
+    }
+  } else {
+    const q = raw.trim().toLowerCase();
+    if (!q) {
+      // 默认展示：已打开标签 + 最近打开
+      tabs.forEach(t => {
+        if (!t.is_new) palItems.push({ kind: 'func', label: t.name, meta: '已打开标签', action: () => activateTab(t.key) });
+      });
+      const rec = store.get('recent', []);
+      if (IDX) {
+        rec.slice(0, 20).forEach(x => {
+          const ids = IDX.byName.get(x.name);
+          const id = ids && ids[x.ord] !== undefined ? ids[x.ord] : null;
+          if (id !== null && !palItems.some(p => p.label === x.name)) {
+            palItems.push({ kind: 'func', label: x.name, meta: '最近打开', action: () => openFunc(id) });
+          }
+        });
+      }
+    } else {
+      // 同时搜索类/枚举/HLL + 函数名
+      const symHits = [];
+      for (const [sn, kc] of SYM_LIST) {
+        const sl = sn.toLowerCase();
+        if (sl.includes(q)) {
+          const sc = sl === q ? 0 : sl.startsWith(q) ? 1 : 2;
+          symHits.push([sc, sn.length, sn, kc]);
+        }
+      }
+      symHits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      symHits.slice(0, 18).forEach(([,, sn, kc]) => {
+        const k = kc === 'E' ? 'enum' : kc === 'H' ? 'hll' : kc === 'I' ? 'interface' : 'class';
+        const m = kc === 'E' ? '枚举定义' : kc === 'H' ? 'HLL 库' : kc === 'I' ? '接口定义' : '类定义';
+        palItems.push({ kind: k, label: sn, meta: m, action: () => openSymbolInspector(sn) });
+      });
+      if (IDX) {
+        const terms = splitTerms(q);
+        const nr = nameSearch(terms, 50);
+        nr.ids.forEach(id => {
+          const nm = IDX.names[id];
+          const ord = IDX.ords[id];
+          palItems.push({ kind: 'func', label: nm + (ord ? ' #' + (ord + 1) : ''), meta: '函数', action: () => openFunc(id) });
+        });
+      }
+    }
+  }
+  palSel = 0;
+  renderPalette();
+}
+function renderPalette() {
+  const list = $('paletteList');
+  list.innerHTML = palItems.length ? palItems.map((it, i) => {
+    const b = KIND_BADGE[it.kind] || 'F';
+    return '<div class="pal-row' + (i === palSel ? ' sel' : '') + '" data-idx="' + i + '">' +
+      '<span class="ac-badge ac-k-' + esc(it.kind) + '">' + b + '</span>' +
+      '<span>' + esc(it.label) + '</span><span class="pal-meta">' + esc(it.meta) + '</span></div>';
+  }).join('') : '<div class="hint">没有匹配项。</div>';
+  const selEl = list.querySelector('.sel');
+  if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+}
+function runPaletteItem(idx) {
+  const it = palItems[idx];
+  if (!it) return;
+  closePalette();
+  it.action();
+}
+
+// ------------------------------------------------------------------ side panel: outline / bytecode / diff / symbol
 function showPanel(p) {
   panel = p;
-  const on = !!p && !!cur;    // 没打开函数时不显示，选择记住，打开函数后再出现
+  const on = !!p && (!!cur || p === 'sym');
   $('sidepanel').classList.toggle('on', on);
   $('panelResizer').classList.toggle('on', on);
   $('btnOutline').classList.toggle('on', p === 'outline');
   $('btnJam').classList.toggle('on', p === 'jam');
-  $('phOutline').style.display = p === 'outline' ? '' : 'none';
+  $('btnDiff').classList.toggle('on', p === 'diff');
+  $('btnSym').classList.toggle('on', p === 'sym');
+  ['Outline', 'Jam', 'Diff', 'Sym'].forEach(k => {
+    const kl = k.toLowerCase();
+    $('ph' + k).style.display = p === kl ? '' : 'none';
+  });
   $('outline').style.display = p === 'outline' ? '' : 'none';
-  $('phJam').style.display = p === 'jam' ? '' : 'none';
   $('jamwrap').style.display = p === 'jam' ? '' : 'none';
+  $('diffwrap').style.display = p === 'diff' ? '' : 'none';
+  $('symwrap').style.display = p === 'sym' ? '' : 'none';
   store.set('panel', p);
   refreshPanel();
   if (editor) setTimeout(() => editor.refresh(), 0);
@@ -728,12 +1703,73 @@ function showPanel(p) {
 function refreshPanel() {
   if (panel === 'outline') renderOutline();
   else if (panel === 'jam') loadJam();
+  else if (panel === 'diff') renderDiff();
+}
+function computeLineDiff(aLines, bLines) {
+  let pre = 0;
+  while (pre < aLines.length && pre < bLines.length && aLines[pre] === bLines[pre]) pre++;
+  let aEnd = aLines.length - 1, bEnd = bLines.length - 1;
+  while (aEnd >= pre && bEnd >= pre && aLines[aEnd] === bLines[bEnd]) { aEnd--; bEnd--; }
+  const ops = [];
+  for (let i = 0; i < pre; i++) ops.push(['ctx', i + 1, i + 1, aLines[i]]);
+  const m = aEnd - pre + 1, n = bEnd - pre + 1;
+  if (m * n <= 1800000) {
+    const dp = new Int32Array((m + 1) * (n + 1));
+    const W = n + 1;
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i * W + j] = aLines[pre + i] === bLines[pre + j]
+          ? dp[(i + 1) * W + (j + 1)] + 1
+          : Math.max(dp[(i + 1) * W + j], dp[i * W + (j + 1)]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < m && j < n) {
+      if (aLines[pre + i] === bLines[pre + j]) { ops.push(['ctx', pre + i + 1, pre + j + 1, aLines[pre + i]]); i++; j++; }
+      else if (dp[(i + 1) * W + j] >= dp[i * W + (j + 1)]) { ops.push(['del', pre + i + 1, '', aLines[pre + i]]); i++; }
+      else { ops.push(['add', '', pre + j + 1, bLines[pre + j]]); j++; }
+    }
+    while (i < m) { ops.push(['del', pre + i + 1, '', aLines[pre + i]]); i++; }
+    while (j < n) { ops.push(['add', '', pre + j + 1, bLines[pre + j]]); j++; }
+  } else {
+    for (let i = 0; i < m; i++) ops.push(['del', pre + i + 1, '', aLines[pre + i]]);
+    for (let j = 0; j < n; j++) ops.push(['add', '', pre + j + 1, bLines[pre + j]]);
+  }
+  const tail = aLines.length - 1 - aEnd;
+  for (let k = 0; k < tail; k++) ops.push(['ctx', aEnd + 1 + k + 1, bEnd + 1 + k + 1, aLines[aEnd + 1 + k]]);
+  return ops;
+}
+function renderDiff() {
+  const wrap = $('diffwrap'), info = $('diffInfo');
+  if (!cur || cur.is_new) { info.textContent = ''; wrap.innerHTML = '<div class="hint">新函数补丁没有原基底源码可对比。</div>'; return; }
+  const baseText = (cur.original !== null && cur.original !== undefined) ? cur.original : saved;
+  const curText = getText();
+  if (baseText === curText) { info.textContent = '无差异'; wrap.innerHTML = '<div class="hint">当前内容与最新基底源码完全一致。</div>'; return; }
+  const ops = computeLineDiff(baseText.split('\n'), curText.split('\n'));
+  let adds = 0, dels = 0;
+  const keep = new Uint8Array(ops.length);
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i][0] !== 'ctx') {
+      if (ops[i][0] === 'add') adds++; else dels++;
+      for (let k = Math.max(0, i - 3); k <= Math.min(ops.length - 1, i + 3); k++) keep[k] = 1;
+    }
+  }
+  info.textContent = '+' + adds + ' / -' + dels + ' 行';
+  const html = []; let inHunk = false;
+  for (let i = 0; i < ops.length; i++) {
+    if (!keep[i]) { inHunk = false; continue; }
+    if (!inHunk) { inHunk = true; html.push('<div class="diff-hunk">@@ 基底第 ' + (ops[i][1] || '?') + ' 行 / 当前第 ' + (ops[i][2] || '?') + ' 行 @@</div>'); }
+    const [t, l1, l2, tx] = ops[i];
+    const sg = t === 'add' ? '+' : t === 'del' ? '-' : ' ';
+    html.push('<div class="diff-line ' + t + '"><span class="ln">' + (t === 'del' ? l1 : l2) + '</span><span class="sg">' + sg + '</span><span>' + esc(tx) + '</span></div>');
+  }
+  wrap.innerHTML = html.join('') || '<div class="hint">无差异。</div>';
 }
 function parseOutline(text) {
   const lines = text.split('\n'), items = [];
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    let m = /^\t(\t?)(\S.*)$/.exec(l);
+    const m = /^\t(\t?)(\S.*)$/.exec(l);
     if (!m) continue;
     const lv = m[1] ? 2 : 1, body = m[2];
     if (/^\/\//.test(body) || /^\/\*/.test(body)) items.push({ ln: i + 1, tx: body, cls: 'cmt' + (lv === 2 ? ' lv2' : '') });
@@ -752,18 +1788,15 @@ function renderOutline() {
     highlight(x.tx, f ? [f] : []) + '</span></div>').join('')
     : '<div class="hint">' + (f ? '没有匹配的条目。' : '这个函数没有可列出的分支或注释。') + '</div>';
 }
-const outlineDirty = debounce(() => { if (panel === 'outline') renderOutline(); }, 600);
+const outlineDirty = debounce(() => { if (panel === 'outline') renderOutline(); else if (panel === 'diff') renderDiff(); }, 350);
 async function loadJam() {
-  if (!cur) return;
-  if (jamFor === cur.id) return;
-  const id = cur.id;
-  jamFor = id;
+  if (!cur || jamFor === cur.id) return;
+  const id = cur.id; jamFor = id;
   $('jamInfo').textContent = '正在读取…';
   const wrap = $('jamwrap');
   const r = await get('/api/jam?all=1&id=' + id);
   if (!cur || cur.id !== id) return;
-  wrap.innerHTML = '';
-  jamEditor = null;
+  wrap.innerHTML = ''; jamEditor = null;
   const text = r.found ? r.text : r.text || '没有找到。';
   $('jamInfo').textContent = r.found ? '第 ' + fmt(r.line) + ' 行起，共 ' + fmt(r.total) + ' 行' + (r.truncated ? '（已截断）' : '') : '没有找到';
   if (CM) {
@@ -774,7 +1807,14 @@ async function loadJam() {
   }
 }
 
-// ------------------------------------------------------------------ output drawer
+// ------------------------------------------------------------------ output drawer & inline diagnostics
+function switchDrawerTab(tab) {
+  drawerTab = tab;
+  $('dtabOut').classList.toggle('on', tab === 'out');
+  $('dtabProb').classList.toggle('on', tab === 'prob');
+  $('out').style.display = tab === 'out' ? '' : 'none';
+  $('problems').style.display = tab === 'prob' ? 'block' : 'none';
+}
 function setOut(text, cls, o) {
   o = o || {};
   const d = $('drawer');
@@ -791,6 +1831,46 @@ function openDrawer(on) {
   $('btnDrawer').textContent = on ? '收起' : '展开';
   if (editor) setTimeout(() => editor.refresh(), 0);
 }
+function applyDiagnostics(diags, rawText) {
+  lastDiags = diags || [];
+  $('probCnt').textContent = lastDiags.length ? '(' + lastDiags.length + ')' : '';
+  updateStatusBar();
+  // 渲染底部 Problems 列表
+  $('problems').innerHTML = lastDiags.length ? lastDiags.map((d, i) =>
+    '<div class="prob-item" data-idx="' + i + '"><span class="pt">✕ ' + esc(d.target) + '</span>' +
+    '<span class="pl">第 ' + d.line + ':' + d.col + ' 行</span><span class="pm">' + esc(d.message) + '</span></div>'
+  ).join('') : '<div class="hint">当前没有编译错误。</div>';
+  // 在当前编辑器画红色波浪线 + 行内诊断条
+  if (!editor) return;
+  editor.eachLine(h => editor.removeLineClass(h, 'background', 'errline'));
+  diagMarks.forEach(m => m.clear()); diagMarks = [];
+  diagWidgets.forEach(w => w.clear()); diagWidgets = [];
+  let first = null;
+  const mine = lastDiags.filter(d => !cur || d.target === cur.name || d.target === '新函数');
+  mine.forEach(d => {
+    const ln = d.line - 1;
+    if (ln >= 0 && ln < editor.lineCount()) {
+      editor.addLineClass(ln, 'background', 'errline');
+      const lineLen = editor.getLine(ln).length;
+      const fromCh = Math.min(Math.max(0, (d.col || 1) - 1), lineLen);
+      const toCh = (d.end_col && d.end_col - 1 > fromCh) ? Math.min(d.end_col - 1, lineLen) : Math.max(fromCh + 1, lineLen);
+      diagMarks.push(editor.markText({ line: ln, ch: fromCh }, { line: ln, ch: toCh }, { className: 'cm-diag-err' }));
+      const wEl = document.createElement('div');
+      wEl.className = 'diag-widget';
+      wEl.textContent = '✕ ' + d.message;
+      diagWidgets.push(editor.addLineWidget(ln, wEl));
+      if (first === null) first = ln;
+    }
+  });
+  if (first === null && rawText) {
+    const re = /】:(\d+):/g; let m;
+    while ((m = re.exec(rawText))) {
+      const ln = parseInt(m[1], 10) - 1;
+      if (ln >= 0 && ln < editor.lineCount()) { editor.addLineClass(ln, 'background', 'errline'); if (first === null) first = ln; }
+    }
+  }
+  if (first !== null) gotoLine(first + 1);
+}
 
 // ------------------------------------------------------------------ actions
 async function withBusy(label, fn) {
@@ -799,34 +1879,22 @@ async function withBusy(label, fn) {
   try { await fn(); } catch (e) { setOut('请求失败：' + e, 'bad'); }
   busy = false; updateButtons(); refreshStatus();
 }
-function markErrors(text) {
-  if (!editor) return;
-  editor.eachLine(h => editor.removeLineClass(h, 'background', 'errline'));
-  const re = /】:(\d+):/g; let m, first = null;
-  while ((m = re.exec(text))) {
-    const ln = parseInt(m[1], 10) - 1;
-    if (ln >= 0 && ln < editor.lineCount()) { editor.addLineClass(ln, 'background', 'errline'); if (first === null) first = ln; }
-  }
-  if (first !== null) gotoLine(first + 1);
-}
 function reqOf(extra) {
-  // 新函数补丁按文件名找（id 会因别的新函数补丁增删而变）
   const b = { id: cur.id };
   if (cur.is_new) { b.new = true; if (cur.file) b.file = cur.file; }
   return Object.assign(b, extra || {});
 }
 async function newFunc() {
-  if (isDirty() && !confirm('当前函数有未保存的修改，确定放弃？')) return;
   const f = await get('/api/function?id=new');
-  ++openSeq;
-  cur = f; saved = ''; jamFor = null;
-  makeEditor(f.source);
-  openDrawer(false);
-  markActive();
-  setOut('新函数：写好后「检查」（Ctrl+Enter），再「保存补丁」（Ctrl+S），存成 patches\\new__<第一个函数名>.jaf。', '', { quiet: true });
-  updateButtons();
-  if (panel && !$('sidepanel').classList.contains('on')) showPanel(panel); else refreshPanel();
-  history.replaceState(null, '', location.pathname);
+  if (f.error) { setOut(f.error, 'bad'); return; }
+  if (activeTabKey) syncActiveTabDraft();
+  const key = tabKeyOf(f);
+  tabs.push({
+    key, id: null, is_new: true, file: null, name: f.name, ord: 0,
+    cur: f, saved: '', draft: f.source, scrollTop: 0, cursor: { line: 0, ch: 0 },
+  });
+  activateTab(key);
+  setOut('新函数：写好后「检查」（Ctrl+Enter），再「保存补丁」（Ctrl+S）。', '', { quiet: true });
   if (editor) { const ln = editor.lineCount(); editor.setCursor({ line: Math.max(0, ln - 4), ch: 0 }); editor.focus(); }
 }
 async function check() {
@@ -834,29 +1902,53 @@ async function check() {
   await withBusy('正在编译检查', async () => {
     const r = await post('/api/check', reqOf({ source: getText() }));
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
-    markErrors(r.ok ? '' : r.output);
+    applyDiagnostics(r.ok ? [] : (r.diagnostics || []), r.ok ? '' : r.output);
+    if (!r.ok && r.diagnostics && r.diagnostics.length) switchDrawerTab('prob');
+    else switchDrawerTab('out');
+  });
+}
+async function checkAll() {
+  await withBusy('正在联动检查全部补丁', async () => {
+    const body = cur ? reqOf({ source: getText() }) : {};
+    const r = await post('/api/check_all', body);
+    setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
+    applyDiagnostics(r.ok ? [] : (r.diagnostics || []), r.ok ? '' : r.output);
+    if (!r.ok && r.diagnostics && r.diagnostics.length) switchDrawerTab('prob');
+    else switchDrawerTab('out');
   });
 }
 async function save() {
-  if (!cur || !isDirty()) return;
+  const isConflict = !!(cur && cur.patched && cur.kind === 'conflict');
+  if (!cur || (!isDirty() && !isConflict)) return;
+  if (isConflict && !confirm('确认已对照「对比基底」合并最新基底改动，并解除此补丁的冲突标记？')) return;
+  if (!cur.is_new && STATUS && !STATUS.read_only && cur.rt === 'diff' && !isConflict) {
+    if (!confirm('注意：该函数往返验证未完全一致（rt=diff）。若改动了代码逻辑，部署后请务必实测！\n\n确认继续保存？')) return;
+  }
   await withBusy('正在保存', async () => {
     const text = getText();
     const r = await post('/api/save', reqOf({ source: text }));
     if (r.ok) {
       saved = text; cur.patched = r.patched; cur.kind = r.kind; cur.source = text;
       if (cur.is_new) { cur.id = r.id; cur.name = r.name; cur.file = r.file; }
+      const tab = tabs.find(t => t.key === activeTabKey);
+      if (tab) {
+        tab.saved = text; tab.draft = text; tab.name = cur.name; tab.id = cur.id; tab.file = cur.file;
+        if (cur.is_new && cur.file) { tab.key = 'new:' + cur.file; activeTabKey = tab.key; }
+      }
       if (cur.id !== null && cur.id !== undefined) fcache.set(cur.id, cur);
+      renderTabs();
     }
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
+    if (panel === 'diff') renderDiff();
   });
   afterPatchChange();
 }
 async function revertNew() {
-  if (!confirm(cur.patched ? '删除这个新函数补丁？（backup 目录里会留一份副本）' : '放弃这个还没保存的新函数？')) return;
+  if (!confirm(cur.patched ? '删除这个新函数补丁？（backup 目录会留副本）' : '放弃这个还没保存的新函数？')) return;
   await withBusy('正在删除', async () => {
     let msg = '已放弃。';
     if (cur.patched) { const r = await post('/api/revert', reqOf()); msg = r.output; }
-    cur = null; saved = ''; showWelcome(); showPanel(panel);
+    closeTab(activeTabKey, true);
     setOut(msg, 'ok');
   });
   afterPatchChange();
@@ -870,17 +1962,21 @@ async function revert() {
     fcache.delete(cur.id);
     const f = await get('/api/function?id=' + cur.id);
     fcache.set(f.id, f);
-    cur = f; saved = f.source; makeEditor(f.source); setOut('已恢复为原始源码。', 'ok');
+    const tab = tabs.find(t => t.key === activeTabKey);
+    if (tab) { tab.cur = f; tab.saved = f.source; tab.draft = f.source; }
+    cur = f; saved = f.source; makeEditor(f.source); renderTabs(); setOut('已恢复为原始源码。', 'ok');
     refreshPanel();
   });
   afterPatchChange();
 }
 async function afterPatchChange() { await refreshStatus(); doSearch(); if (activePane === 'browse') renderTree(); }
 async function build() {
-  if (isDirty() && !confirm('当前函数有未保存的修改，不会进入构建。继续？')) return;
+  if (anyTabDirty() && !confirm('有标签存在未保存的修改，不会进入构建。继续？')) return;
   await withBusy('正在构建（应用全部补丁）', async () => {
     const r = await post('/api/build');
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
+    applyDiagnostics(r.ok ? [] : (r.diagnostics || []), r.ok ? '' : r.output);
+    switchDrawerTab(!r.ok && r.diagnostics && r.diagnostics.length ? 'prob' : 'out');
   });
 }
 async function deploy() {
@@ -890,13 +1986,41 @@ async function deploy() {
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
   });
 }
+async function writebackOutjam() {
+  if (anyTabDirty() && !confirm('有标签存在未保存的修改（不会包含在已部署的补丁中，写回后自动刷新会清空打开的标签）。继续？')) return;
+  let preview = null;
+  await withBusy('正在预演写回 out.jam（含 alice 重建与安全门校验，约 10 秒）', async () => {
+    preview = await post('/api/writeback', { dry_run: true });
+    setOut(preview.output, preview.ok ? 'ok' : 'bad', { open: true });
+  });
+  if (!preview || !preview.ok) return;
+  const st = preview.stats || {};
+  const summary =
+    '写回预演与 alice 重建校验均已通过！\n\n' +
+    '将执行以下闭环操作：\n' +
+    '1. 原位替换 ' + (st.replaced || 0) + ' 个函数，末尾追加 ' + (st.appended || 0) + ' 个新函数至 out.jam（自动备份）；\n' +
+    '2. 将游戏根目录 Rance10.ain 同步为 alice 确定性重建产物（消除旧代码死副本）；\n' +
+    '3. 将已写回的代码/新函数补丁归档至 backup\\written-back-* 并清理 patches\\（保留注释补丁）；\n' +
+    '4. 更新干净基底并自动刷新工程（约 1 分钟）。\n\n' +
+    '确认正式写回 out.jam？';
+  if (!confirm(summary)) return;
+  let res = null;
+  await withBusy('正在写回 out.jam、同步 Rance10.ain 并刷新工程（约 1 分钟）', async () => {
+    res = await post('/api/writeback', { dry_run: false, auto_refresh: true });
+    setOut(res.output, res.ok ? 'ok' : 'bad', { open: true });
+    if (res.ok) { tabs = []; activeTabKey = null; cur = null; fcache.clear(); renderTabs(); showWelcome(); showPanel(panel === 'sym' ? 'sym' : null); }
+  });
+  if (res && res.ok) {
+    await loadIndex(); doSearch(); renderRecent(); if (activePane === 'browse') renderTree();
+  }
+}
 async function refreshProject() {
-  if (isDirty() && !confirm('当前函数有未保存的修改，刷新后会丢失。继续？')) return;
-  if (!confirm('从当前的干净 AIN 重新反编译整个工程？大约需要半分钟。')) return;
-  await withBusy('正在重新反编译（约半分钟）', async () => {
+  if (anyTabDirty() && !confirm('有标签存在未保存的修改，刷新后会丢失。继续？')) return;
+  if (!confirm('从当前的干净 AIN 重新反编译整个工程？大约需要 1 分钟。')) return;
+  await withBusy('正在重新反编译（约 1 分钟）', async () => {
     const r = await post('/api/refresh');
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
-    cur = null; fcache.clear(); showWelcome(); showPanel(panel);
+    tabs = []; activeTabKey = null; cur = null; fcache.clear(); renderTabs(); showWelcome(); showPanel(panel === 'sym' ? 'sym' : null);
   });
   await loadIndex();
   doSearch(); renderRecent(); if (activePane === 'browse') renderTree();
@@ -905,35 +2029,36 @@ async function refreshProject() {
 // ------------------------------------------------------------------ status
 async function refreshStatus() {
   let s;
-  try { s = await get('/api/status'); } catch (e) { return; }
+  try { s = await get('/api/status'); } catch { return; }
   if (s.error && !s.functions) { $('status').innerHTML = '<span class="chip warn">' + esc(s.error) + '</span>'; return; }
   STATUS = s;
   const ro = !!s.read_only;
   document.body.classList.toggle('readonly', ro);
   $('btnSave').textContent = ro ? '保存注释' : '保存补丁';
-  $('btnSave').title = ro ? 'Ctrl+S（只读浏览模式：仅保存纯注释，不修改游戏代码）' : 'Ctrl+S';
   patchKind = {};
-  s.patches.forEach(p => { patchKind[p.name] = p.kind; });
+  s.patches.forEach(p => { patchKind[p.name + '#' + (p.ord || 0)] = p.kind; });
   const chips = [];
-  if (ro) chips.push('<span class="chip accent" title="路线 A：只读浏览/搜索/写注释，已禁用构建与部署，避免覆盖 out.jam 主流程产物">只读浏览模式</span>');
+  if (ro) chips.push('<span class="chip accent">只读浏览模式</span>');
   if (s.no_project) chips.push('<span class="chip warn">还没有工程，请点「刷新工程」</span>');
   else {
-    chips.push('<span class="chip">' + fmt(s.functions) + ' 个函数</span>');
-    if (s.roundtrip) chips.push('<span class="chip ok" title="原样重编译后与原版等价">' + fmt(s.roundtrip.ok) + ' 个通过往返验证</span>');
-    if (s.stubs) chips.push('<span class="chip" title="手写汇编等原因">' + fmt(s.stubs) + ' 个无法反编译</span>');
-    chips.push('<span class="chip" title="工程反编译的时间">工程 ' + esc((s.project_time || '未知').slice(5, 16)) + '</span>');
+    chips.push('<span class="chip">' + fmt(s.functions) + ' 函数</span>');
+    if (s.roundtrip) chips.push('<span class="chip ok" title="原样重编译后与原版等价">' + fmt(s.roundtrip.ok) + ' 往返通过</span>');
+    if (s.stubs) chips.push('<span class="chip warn">' + fmt(s.stubs) + ' 无法反编译</span>');
   }
   if (s.stale) chips.push('<span class="chip warn">AIN 已更新，建议刷新工程</span>');
   const nComment = s.patches.filter(p => p.kind === 'comment').length;
   const nStale = s.patches.filter(p => p.kind === 'stale').length;
+  const nConflict = s.patches.filter(p => p.kind === 'conflict').length;
   if (!ro) {
-    if (s.pending.length) chips.push('<span class="chip warn">' + s.pending.length + ' 处补丁改动未部署</span>');
-    else if (s.patches.length > nComment + nStale) chips.push('<span class="chip accent">补丁均已部署</span>');
+    if (nConflict) chips.push('<span class="chip warn" style="color:var(--bad);background:var(--bad-soft)">' + nConflict + ' 基底冲突</span>');
+    else if (s.pending.length) chips.push('<span class="chip warn">' + s.pending.length + ' 补丁未部署</span>');
+    else if (s.patches.length > nComment + nStale) chips.push('<span class="chip accent">补丁已部署</span>');
   }
-  if (nComment) chips.push('<span class="chip">' + nComment + ' 个注释补丁（不编译）</span>');
-  if (nStale) chips.push('<span class="chip warn">' + nStale + ' 个注释补丁已过期</span>');
-  if (s.busy) chips.push('<span class="chip warn">后台任务进行中</span>');
+  if (nComment) chips.push('<span class="chip">' + nComment + ' 注释</span>');
+  if (nStale) chips.push('<span class="chip warn">' + nStale + ' 注释过期</span>');
+  if (s.busy) chips.push('<span class="chip warn">任务中</span>');
   $('status').innerHTML = chips.join('');
+  updateStatusBar();
   if (IDX && !busy && ((s.version && Math.abs(s.version - IDX.version) > 0.001) || (s.new_sig || '') !== IDX.newSig)) {
     await loadIndex(); doSearch(); renderRecent(); if (activePane === 'browse') renderTree(); markActive();
   }
@@ -962,15 +2087,15 @@ function dragResize(handle, onMove, onEnd) {
   });
 }
 const root = document.documentElement.style;
-root.setProperty('--side-w', store.get('sideW', 340) + 'px');
-root.setProperty('--panel-w', store.get('panelW', 42) + '%');
-root.setProperty('--drawer-h', store.get('drawerH', 220) + 'px');
-dragResize($('sideResizer'), e => { const w = Math.min(Math.max(e.clientX, 220), innerWidth * 0.7);
+root.setProperty('--side-w', store.get('sideW', 320) + 'px');
+root.setProperty('--panel-w', store.get('panelW', 40) + '%');
+root.setProperty('--drawer-h', store.get('drawerH', 210) + 'px');
+dragResize($('sideResizer'), e => { const w = Math.min(Math.max(e.clientX, 220), innerWidth * 0.65);
   root.setProperty('--side-w', w + 'px'); store.set('sideW', Math.round(w)); });
 dragResize($('panelResizer'), e => { const work = document.querySelector('.work').getBoundingClientRect();
   const w = Math.min(Math.max((work.right - e.clientX) / work.width * 100, 18), 75);
   root.setProperty('--panel-w', w + '%'); store.set('panelW', Math.round(w)); });
-dragResize($('drawerResizer'), e => { const h = Math.min(Math.max(innerHeight - e.clientY - 32, 80), innerHeight * 0.7);
+dragResize($('drawerResizer'), e => { const h = Math.min(Math.max(innerHeight - e.clientY - 54, 80), innerHeight * 0.65);
   root.setProperty('--drawer-h', h + 'px'); store.set('drawerH', Math.round(h)); });
 
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => showPane(b.dataset.pane));
@@ -986,6 +2111,9 @@ $('q').addEventListener('keydown', e => {
 });
 $('bq').addEventListener('input', debounce(renderTree, 150));
 $('oq').addEventListener('input', debounce(renderOutline, 120));
+$('symQ').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const v = $('symQ').value.trim(); if (v) openSymbolInspector(v); }
+});
 $('results').addEventListener('click', e => {
   const code = e.target.closest('.hint code');
   if (code) { $('q').value = code.textContent; doSearch(); return; }
@@ -1006,21 +2134,119 @@ $('tree').addEventListener('click', e => {
 $('patches').addEventListener('click', e => { const it = e.target.closest('.item'); if (it && it.dataset.id) openFunc(it.dataset.id); });
 $('recent').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) openFunc(it.dataset.id); });
 $('outline').addEventListener('click', e => { const it = e.target.closest('.ol'); if (it) gotoLine(+it.dataset.line); });
+$('symwrap').addEventListener('click', e => {
+  const symA = e.target.closest('[data-sym]');
+  if (symA) { openSymbolInspector(symA.dataset.sym); return; }
+  const row = e.target.closest('[data-fid]');
+  if (row) openFunc(row.dataset.fid);
+});
+$('fname').addEventListener('click', e => {
+  const clsEl = e.target.closest('.cls[data-sym]');
+  if (clsEl) openSymbolInspector(clsEl.dataset.sym);
+});
+$('tabbar').addEventListener('click', e => {
+  const tabEl = e.target.closest('.tab');
+  if (!tabEl) return;
+  if (e.target.closest('.x')) { closeTab(tabEl.dataset.key); return; }
+  activateTab(tabEl.dataset.key);
+});
+$('tabbar').addEventListener('auxclick', e => {
+  if (e.button === 1) { const tabEl = e.target.closest('.tab'); if (tabEl) { e.preventDefault(); closeTab(tabEl.dataset.key); } }
+});
+
+// Popup interactions
+['acPopup', 'hoverPopup', 'defPicker'].forEach(id => {
+  $(id).addEventListener('mousedown', () => { popupMouseDown = true; setTimeout(() => { popupMouseDown = false; }, 180); });
+});
+$('acList').addEventListener('click', e => {
+  const row = e.target.closest('.ac-row');
+  if (!row) return;
+  acSel = +row.dataset.idx;
+  acAccept();
+});
+$('hoverPopup').addEventListener('click', e => {
+  const a = e.target.closest('a[data-hact]');
+  if (!a || !hoverData) return;
+  const act = a.dataset.hact, hd = hoverData;
+  hideHover();
+  if (act === 'def') gotoDefinitionAt(hd.pos.line, hd.pos.ch);
+  else if (act === 'refs') findReferencesAtCursor(hd.r.word);
+  else if (act === 'sym') openSymbolInspector(hd.r.symbol_name);
+});
+$('dpList').addEventListener('click', e => {
+  const row = e.target.closest('.dp-row');
+  if (!row) return;
+  const t = defTargets[+row.dataset.idx];
+  hideDef();
+  if (t) openFunc(t.id);
+});
+$('problems').addEventListener('click', async e => {
+  const row = e.target.closest('.prob-item');
+  if (!row) return;
+  const d = lastDiags[+row.dataset.idx];
+  if (!d) return;
+  if (cur && cur.name === d.target) { gotoLine(d.line, null, (d.col || 1) - 1); return; }
+  if (IDX && IDX.byName.has(d.target)) {
+    await openFunc(IDX.byName.get(d.target)[0], { line: d.line, ch: (d.col || 1) - 1 });
+  }
+});
+
+// Quick Open / Command Palette events
+$('btnQuickOpen').onclick = () => openPalette('');
+$('paletteMask').addEventListener('mousedown', e => { if (e.target === $('paletteMask')) closePalette(); });
+$('paletteIn').addEventListener('input', updatePalette);
+$('paletteIn').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); if (palItems.length) { palSel = (palSel + 1) % palItems.length; renderPalette(); } }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (palItems.length) { palSel = (palSel - 1 + palItems.length) % palItems.length; renderPalette(); } }
+  else if (e.key === 'Enter') { e.preventDefault(); runPaletteItem(palSel); }
+});
+$('paletteList').addEventListener('click', e => {
+  const row = e.target.closest('.pal-row');
+  if (row) runPaletteItem(+row.dataset.idx);
+});
+
+// Buttons & drawer
+$('btnBack').onclick = () => navGo(-1);
+$('btnFwd').onclick = () => navGo(1);
+$('btnTheme').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
 $('btnOutline').onclick = () => showPanel(panel === 'outline' ? null : 'outline');
 $('btnJam').onclick = () => showPanel(panel === 'jam' ? null : 'jam');
+$('btnDiff').onclick = () => showPanel(panel === 'diff' ? null : 'diff');
+$('btnSym').onclick = () => showPanel(panel === 'sym' ? null : 'sym');
 $('btnFoldAll').onclick = () => { if (!editor) return; editor.operation(() => {
   for (let i = 1; i < editor.lineCount(); i++) if (/^\t\S/.test(editor.getLine(i))) editor.foldCode({ line: i, ch: 0 }, null, 'fold'); }); };
 $('btnUnfoldAll').onclick = () => { if (editor) editor.execCommand('unfoldAll'); };
-$('drawerHead').onclick = e => { if (!e.target.closest('#drawerResizer')) openDrawer(!$('drawer').classList.contains('open')); };
-$('btnCheck').onclick = check; $('btnSave').onclick = save; $('btnRevert').onclick = revert;
+$('dtabOut').onclick = e => { e.stopPropagation(); switchDrawerTab('out'); openDrawer(true); };
+$('dtabProb').onclick = e => { e.stopPropagation(); switchDrawerTab('prob'); openDrawer(true); };
+$('sbProb').onclick = () => { switchDrawerTab('prob'); openDrawer(true); };
+$('sbPos').onclick = () => { if (editor) editor.execCommand('jumpToLine'); };
+$('drawerHead').onclick = e => { if (!e.target.closest('#drawerResizer') && !e.target.closest('.dtabs')) openDrawer(!$('drawer').classList.contains('open')); };
+$('btnCheck').onclick = check; $('btnCheckAll').onclick = checkAll; $('btnSave').onclick = save; $('btnRevert').onclick = revert;
 $('btnBuild').onclick = build; $('btnDeploy').onclick = deploy; $('btnRefresh').onclick = refreshProject;
+if ($('btnWriteback')) $('btnWriteback').onclick = writebackOutjam;
 $('btnNew').onclick = newFunc;
+
+// Global shortcuts (VS Code compatible!)
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); save(); }
-  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); check(); }
-  if (e.ctrlKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); showPane('search'); $('q').select(); }
+  if (e.key === 'Control' || e.key === 'Meta') ctrlDown = true;
+  if (e.ctrlKey && !e.shiftKey && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); openPalette(''); return; }
+  if (e.ctrlKey && e.shiftKey && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); openPalette('>'); return; }
+  if (e.ctrlKey && e.shiftKey && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); openPalette('@'); return; }
+  if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); save(); return; }
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); check(); return; }
+  if (e.ctrlKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); showPane('search'); $('q').select(); return; }
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); navGo(-1); return; }
+  if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); navGo(1); return; }
+  if (e.key === 'Escape' && !palOpen) hideAllPopups();
 });
-window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('keyup', e => {
+  if (e.key === 'Control' || e.key === 'Meta') { ctrlDown = false; $('editorwrap').classList.remove('ctrl-hover'); }
+});
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('.ide-pop')) { hideHover(); hideDef(); }
+});
+window.addEventListener('beforeunload', e => { if (anyTabDirty()) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('focus', () => { if (!busy) refreshStatus(); });
 
 // ------------------------------------------------------------------ start
@@ -1032,7 +2258,6 @@ window.addEventListener('focus', () => { if (!busy) refreshStatus(); });
   doSearch(); renderPatches(); renderRecent(); if (activePane === 'browse') renderTree();
   const p = store.get('panel', null);
   if (p) panel = p;
-  // 地址栏 #函数名~序号 直接打开
   const h = decodeURIComponent(location.hash.slice(1));
   if (h && IDX) {
     const [name, o] = h.split('~');

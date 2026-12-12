@@ -1467,6 +1467,9 @@ let add_switch ain case_type =
 
 (* enums *)
 
+let nr_enums ain = Array.length ain.enums
+let get_enum_name ain no = ain.enums.(no).name
+
 let get_enum ain name =
   let exception Found of int in
   match
@@ -1475,6 +1478,12 @@ let get_enum ain name =
   with
   | () -> None
   | exception Found i -> Some i
+
+let add_enum ain name =
+  let index = Array.length ain.enums in
+  let e : Enum.t = { _index = index; name; _symbols = [] } in
+  ain.enums <- Array.append ain.enums [| e |];
+  index
 
 (* libraries *)
 

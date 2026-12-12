@@ -649,6 +649,18 @@ let hoist_named_dummy_assignments stmt =
         false
       with Found -> true
     in
+    let rec pure_lvalue = function
+      | Var _ -> true
+      | Member (e, _) | Slot (e, _) -> pure_expr e
+      | Elem (arr, idx) -> pure_expr arr && pure_expr idx
+      | _ -> false
+    and pure_expr = function
+      | Page _ | Number _ | Boolean _ | Character _ | Float _ | EnumValue _
+      | String _ | Null ->
+          true
+      | Load lv | RefTo lv -> pure_lvalue lv
+      | _ -> false
+    in
     (* [top]: e is the expression of an expression statement, so that an
        assignment there is the statement itself *)
     let rec split ~top e =
@@ -674,6 +686,21 @@ let hoist_named_dummy_assignments stmt =
               (* the statement is the assignment: look into its right side *)
               Option.map (split ~top:false rhs) ~f:(fun (a, rhs') ->
                   (a, AssignOp (op, lhs, rhs'))))
+      | None when top -> (
+          match e with
+          | AssignOp (op, lhs, rhs) when pure_lvalue lhs -> (
+              match rhs with
+              | AssignOp (_, (Var (LocalPage, v') as lhs'), _)
+                when hoistable v' && not (reads v' (Load lhs)) ->
+                  (* lhs = (y <- e): y <- e; lhs = y *)
+                  Some (rhs, AssignOp (op, lhs, Load lhs'))
+              | _ -> (
+                  match split ~top:false rhs with
+                  | Some ((AssignOp (_, Var (_, v'), _) as a), rhs')
+                    when not (reads v' (Load lhs)) ->
+                      Some (a, AssignOp (op, lhs, rhs'))
+                  | _ -> None))
+          | _ -> None)
       | _ -> None
     in
     (* the assignments of [e] in the order of evaluation, then what is left

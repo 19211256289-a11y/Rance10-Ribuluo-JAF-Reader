@@ -166,7 +166,9 @@ let type_castable (dst : jaf_type) (src : jaf_type) =
   | Void, _ -> compiler_bug "type checker cast to void type" None
   | (Int | LongInt | Bool | Float | String), (Int | LongInt | Bool | Float) ->
       true
-  | (Int | LongInt | Bool), Enum _ | Enum _, (Int | LongInt | Bool)
+  | (Int | LongInt | Bool), Enum _
+  | Enum _, (Int | LongInt | Bool)
+  | Enum _, Enum _
     when !v11_rules ->
       true
   | ( (IFace _ | Struct _),

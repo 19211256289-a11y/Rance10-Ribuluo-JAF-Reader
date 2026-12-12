@@ -78,7 +78,8 @@ let patch ?(targets = []) ?(globals = false) ?(keep_crc = false)
   let files = project @ extras in
   let start = Ain.code_size base in
   try
-    Patch.apply ~base ~pje ~sources ~targets ~globals ~keep_crc
+    Patch.apply ~base ~pje ~sources ~source_ordinals:[] ~targets ~globals
+      ~keep_crc
       ~read_file:(fun s ->
         List.Assoc.find_exn files ~equal:String.equal s.Patch.path)
       ~debug_info;

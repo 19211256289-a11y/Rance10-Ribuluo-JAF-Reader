@@ -309,6 +309,7 @@ type selection = {
   structs : string Hash_set.t;
   functypes : string Hash_set.t;
   delegates : string Hash_set.t;
+  enums : string Hash_set.t;
   rebuild_globals : bool;
 }
 
@@ -348,27 +349,34 @@ let name_of_key key =
    declaration order. The declarations in a class body and the definitions are
    numbered separately, so that the n-th declaration and the n-th definition
    get the same number. *)
-let number_overloads struct_names entries =
+let number_overloads ?(source_ordinals = []) struct_names entries =
   if !overloads_enabled then (
+    let ord_of_src path =
+      List.Assoc.find source_ordinals path ~equal:String.equal
+    in
     let counts = Hashtbl.create (module String) in
-    let number category mangled (fd : fundecl) =
+    let number category mangled (fd : fundecl) explicit_ord =
       fd.overload_no <- 0;
-      let key = category ^ function_key mangled fd in
-      let n = Option.value (Hashtbl.find counts key) ~default:0 in
-      Hashtbl.set counts ~key ~data:(n + 1);
-      fd.overload_no <- n
+      match explicit_ord with
+      | Some n -> fd.overload_no <- n
+      | None ->
+          let key = category ^ function_key mangled fd in
+          let n = Option.value (Hashtbl.find counts key) ~default:0 in
+          Hashtbl.set counts ~key ~data:(n + 1);
+          fd.overload_no <- n
     in
     List.iter entries ~f:(fun e ->
+        let explicit = ord_of_src e.src.path in
         match e.decl with
         | Function fd ->
-            number "def:" (function_mangled_name struct_names fd) fd
+            number "def:" (function_mangled_name struct_names fd) fd explicit
         | StructDef s ->
             List.iter s.decls ~f:(function
               | Constructor fd | Destructor fd | Method fd ->
                   number
                     (if Option.is_some fd.body then "def:" else "decl:")
                     (method_mangled_name s.name fd.name)
-                    fd
+                    fd explicit
               | AccessSpecifier _ | MemberDecl _ -> ())
         | _ -> ()))
 
@@ -391,6 +399,7 @@ let select_from_sources (sel : selection) struct_names entries =
         | StructDef s -> Hash_set.add sel.structs s.name
         | FuncTypeDef fd -> Hash_set.add sel.functypes fd.name
         | DelegateDef fd -> Hash_set.add sel.delegates fd.name
+        | Enum { name = Some name; _ } -> Hash_set.add sel.enums name
         | _ -> ())
 
 (* The names of all declarations, used to resolve target names. A [funcs] value
@@ -500,6 +509,7 @@ let select_target (sel : selection) idx target =
             (Hashtbl.mem idx.struct_decls target, sel.structs);
             (Hash_set.mem idx.functype_names target, sel.functypes);
             (Hash_set.mem idx.delegate_names target, sel.delegates);
+            (Hash_set.mem idx.enum_names target, sel.enums);
           ]
           ~f:(fun (found, set) -> if found then Some set else None)
       in
@@ -510,7 +520,7 @@ let select_target (sel : selection) idx target =
       | `Unknown when List.is_empty others -> unknown ()
       | `No_definition | `Unknown -> ())
 
-let strip_bodies (sel : selection) struct_names entries =
+let strip_bodies ~base (sel : selection) struct_names entries =
   iter_fundecls struct_names entries ~f:(fun _ mangled _ fd ->
       if Option.is_some fd.body then
         match Hashtbl.find sel.functions mangled with
@@ -519,20 +529,26 @@ let strip_bodies (sel : selection) struct_names entries =
   (* In AIN v11+ the initializer of a member or a global can be any
      expression, with lambdas and calls. It is compiled into the initializer
      function of the class or of the globals; without that function, drop
-     it. *)
+     it. For AIN v11+ append-only globals, existing base globals keep their
+     original FUNC 0 bytecode, so strip their initializers and keep only
+     initializers of newly appended globals. *)
   if !overloads_enabled then (
-    let strip (ds : vardecls) =
-      List.iter ds.vars ~f:(fun v -> if not v.is_const then v.initval <- None)
+    let strip ~only_base (ds : vardecls) =
+      List.iter ds.vars ~f:(fun v ->
+          if
+            (not v.is_const)
+            && ((not only_base) || Option.is_some (Ain.get_global base v.name))
+          then v.initval <- None)
     in
     List.iter entries ~f:(fun e ->
         match e.decl with
         | StructDef s when not (Hash_set.mem sel.structs s.name) ->
             List.iter s.decls ~f:(function
-              | MemberDecl ds -> strip ds
+              | MemberDecl ds -> strip ~only_base:false ds
               | _ -> ())
-        | Global ds when not sel.rebuild_globals -> strip ds
-        | GlobalGroup gg when not sel.rebuild_globals ->
-            List.iter gg.vardecls ~f:strip
+        | Global ds -> strip ~only_base:sel.rebuild_globals ds
+        | GlobalGroup gg ->
+            List.iter gg.vardecls ~f:(strip ~only_base:sel.rebuild_globals)
         | _ -> ()));
   (* Remove the out-of-class method definitions that have no body. Such a
      definition only repeats the in-class declaration, and causes an error if a
@@ -628,34 +644,42 @@ let find_base_overload ain (base : base_info) bound name (f : fundecl) =
         b.index < base.nr_functions)
   with
   | [] -> None
-  | [ b ] -> Some b.index
   | candidates ->
       let unbound =
         List.filter candidates ~f:(fun (b : Ain.Function.t) ->
             not (Hash_set.mem bound b.index))
       in
-      let vars = Layout.jaf_to_ain_variables f.params in
-      let exact (b : Ain.Function.t) =
-        b.nr_args = List.length vars
-        && types_match ~base:(List.take b.vars b.nr_args) vars
-      in
-      let same_arity (b : Ain.Function.t) = b.nr_args = List.length vars in
-      let pick =
-        match List.find unbound ~f:exact with
-        | Some b -> Some b
-        | None -> (
-            match List.find unbound ~f:same_arity with
-            | Some b -> Some b
-            | None -> List.hd unbound)
-      in
-      Option.map pick ~f:(fun b ->
-          Hash_set.add bound b.index;
-          b.index)
+      if List.is_empty unbound then None
+      else
+        let vars = Layout.jaf_to_ain_variables f.params in
+        let exact (b : Ain.Function.t) =
+          b.nr_args = List.length vars
+          && types_match ~base:(List.take b.vars b.nr_args) vars
+        in
+        let same_arity (b : Ain.Function.t) = b.nr_args = List.length vars in
+        let exact_matches = List.filter candidates ~f:exact in
+        let pick =
+          match List.nth exact_matches f.overload_no with
+          | Some b when not (Hash_set.mem bound b.index) -> Some b
+          | _ -> (
+              match List.find unbound ~f:exact with
+              | Some b -> Some b
+              | None -> (
+                  match List.find unbound ~f:same_arity with
+                  | Some b -> Some b
+                  | None -> List.hd unbound))
+        in
+        Option.map pick ~f:(fun b ->
+            Hash_set.add bound b.index;
+            b.index)
 
 (* Binds declarations to the base AIN entries of the same name, and adds new
    entries only for selected declarations. *)
-(* The lambdas in the code of the function [index] of the base AIN, in the
-   order of their addresses. *)
+(* The lambdas in the code of the function [index] of the base AIN, in AST
+   pre-order (outer lambda before its inner lambdas, matching Layout's
+   index_visitor traversal). The original compiler sometimes emits an inner
+   lambda's FUNC block before its enclosing lambda's FUNC block, so bytecode
+   address order does not match pre-order. *)
 let base_lambda_cache : (int, int list) Hashtbl.t = Hashtbl.create (module Int)
 let base_code_cache : bytes option ref = ref None
 
@@ -672,12 +696,64 @@ let base_lambdas ain index =
       let f = Ain.get_function_by_index ain index in
       if f.address <= 0 || f.address >= Bytes.length code then []
       else
-        Verify12.function_code ain code ~index ~address:f.address
-          ~limit:(Bytes.length code)
-        |> List.filter_map ~f:(fun (i : Verify12.insn) ->
-            match (i.op, i.args) with
-            | Bytecode.FUNC, [ n ] -> Some n
-            | _ -> None))
+        let insns =
+          Verify12.function_code ain code ~index ~address:f.address
+            ~limit:(Bytes.length code)
+        in
+        let all_lambdas =
+          List.filter_map insns ~f:(fun (i : Verify12.insn) ->
+              match (i.op, i.args) with
+              | Bytecode.FUNC, [ n ] -> Some n
+              | _ -> None)
+        in
+        match all_lambdas with
+        | [] | [ _ ] -> all_lambdas
+        | _ ->
+            let lam_set = Hash_set.of_list (module Int) all_lambdas in
+            let children : (int, int list) Hashtbl.t =
+              Hashtbl.create (module Int)
+            in
+            let add_child parent child =
+              let prev = Hashtbl.find children parent |> Option.value ~default:[] in
+              if not (List.mem prev child ~equal:Int.equal) then
+                Hashtbl.set children ~key:parent ~data:(child :: prev)
+            in
+            let rec pop_to n = function
+              | [] -> [ index ]
+              | x :: xs ->
+                  if x = n then if List.is_empty xs then [ index ] else xs
+                  else pop_to n xs
+            in
+            let stack = ref [ index ] in
+            List.iter insns ~f:(fun (i : Verify12.insn) ->
+                match (i.op, i.args) with
+                | Bytecode.FUNC, [ n ] when Hash_set.mem lam_set n ->
+                    stack := n :: !stack
+                | Bytecode.ENDFUNC, [ n ] when Hash_set.mem lam_set n ->
+                    if List.mem !stack n ~equal:Int.equal then
+                      stack := pop_to n !stack
+                | Bytecode.PUSH, [ k ] when Hash_set.mem lam_set k ->
+                    let cur = List.hd_exn !stack in
+                    if k <> cur then add_child cur k
+                | _ -> ());
+            let visited = Hash_set.create (module Int) in
+            let ordered = ref [] in
+            let rec dfs cur =
+              let kids =
+                Hashtbl.find children cur |> Option.value ~default:[] |> List.rev
+              in
+              List.iter kids ~f:(fun c ->
+                  if not (Hash_set.mem visited c) then (
+                    Hash_set.add visited c;
+                    ordered := c :: !ordered;
+                    dfs c))
+            in
+            dfs index;
+            List.iter all_lambdas ~f:(fun n ->
+                if not (Hash_set.mem visited n) then (
+                  Hash_set.add visited n;
+                  ordered := n :: !ordered));
+            List.rev !ordered)
 
 let patch_allocator ain (base : base_info) (sel : selection) : Layout.allocator
     =
@@ -732,12 +808,18 @@ let patch_allocator ain (base : base_info) (sel : selection) : Layout.allocator
       | None -> ((Ain.add_function ain name).index, name)
 
     (* Globals are bound by declaration order. define_globals checks the
-       names. *)
+       names. In AIN v11+, a newly appended two-slot global also reserves its
+       trailing <void> slot. *)
     method global_index (g : variable) ~group =
       let i = !next_global in
       Int.incr next_global;
       if i < base.nr_globals then i
-      else if sel.rebuild_globals then Ain.add_global ain g.name group
+      else if sel.rebuild_globals then (
+        let idx = Ain.add_global ain g.name group in
+        if !overloads_enabled && is_two_slot g.type_spec.ty then (
+          Int.incr next_global;
+          ignore (Ain.add_global ain "<void>" group));
+        idx)
       else
         compile_error
           (sprintf "New global %s requires --globals" g.name)
@@ -773,7 +855,8 @@ let number_base_types (ctx : context) (base : base_info) =
   number ctx.functype_numbers base.nr_functypes (fun i ->
       (Ain.get_functype_by_index ctx.ain i).name);
   number ctx.delegate_numbers base.nr_delegates (fun i ->
-      (Ain.get_delegate_by_index ctx.ain i).name)
+      (Ain.get_delegate_by_index ctx.ain i).name);
+  number ctx.enum_numbers base.nr_enums (Ain.get_enum_name ctx.ain)
 
 (* A type that is not in the base AIN must be selected. *)
 let check_new_types (ctx : context) (base : base_info) (sel : selection) decls =
@@ -788,11 +871,18 @@ let check_new_types (ctx : context) (base : base_info) (sel : selection) decls =
         check "struct" (Hashtbl.find_exn ctx.structs s.name).index
           base.nr_structs sel.structs s.name d
     | FuncTypeDef f as d ->
-        check "functype" (Option.value_exn f.index) base.nr_functypes
-          sel.functypes f.name d
+        let idx = Option.value_exn f.index in
+        if idx >= base.nr_functypes && Ain.version ctx.ain >= 11 then
+          compile_error
+            "AIN v11+ does not support functype; use delegate instead"
+            (ASTDeclaration d);
+        check "functype" idx base.nr_functypes sel.functypes f.name d
     | DelegateDef f as d ->
         check "delegate" (Option.value_exn f.index) base.nr_delegates
           sel.delegates f.name d
+    | Enum { name = Some name; _ } as d ->
+        check "enum" (Hashtbl.find_exn ctx.enums name).enum_index
+          base.nr_enums sel.enums name d
     | _ -> ())
 
 (* Removes the functions that have no index, and records in [unavailable] the
@@ -1124,8 +1214,8 @@ let selected_bodies entries =
       let e, _ = List.hd_exn group in
       (e.src, List.map group ~f:(fun (_, fd) -> Function fd)))
 
-let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
-    =
+let apply ~base ~pje ~sources ~source_ordinals ~targets ~globals ~keep_crc
+    ~read_file ~debug_info =
   (* Validate the base AIN and the options. *)
   let version = Ain.version base in
   if version < 1 || (version > 8 && version <> 12) then
@@ -1178,7 +1268,9 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
             | AccessSpecifier _ | MemberDecl _ -> ())
       | _ -> ());
   number_overloads (collect_struct_names (project @ extras)) project;
-  number_overloads (collect_struct_names (project @ extras)) extras;
+  number_overloads ~source_ordinals
+    (collect_struct_names (project @ extras))
+    extras;
   (* Replace the project declarations with the --source declarations. *)
   let entries = replace_declarations project extras in
   (* Select the patch targets. *)
@@ -1189,19 +1281,16 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
       structs = Hash_set.create (module String);
       functypes = Hash_set.create (module String);
       delegates = Hash_set.create (module String);
+      enums = Hash_set.create (module String);
       rebuild_globals =
         globals
         || List.exists (project @ extras) ~f:(fun e ->
             is_selected_source e.src && declares_globals e.decl);
     }
   in
-  (* AIN v11+: rebuilding the global initialization from the decompiled
-     project fails (array allocation), so a patch cannot add globals yet.
-     Constants are fine. *)
-  if sel.rebuild_globals && version >= 11 then
-    raise_message
-      "AIN v11+: a patch cannot add global variables yet (only constants: \
-       const int X = 1;). Keep the state in existing globals such as tt[].";
+  (* AIN v11+: new globals are appended to GLOB without rebuilding the base
+     globals' initializer function `0`. Any new global initializers or array
+     dimensions are compiled into a helper function chained at the end of `0`. *)
   let struct_names = collect_struct_names entries in
   select_from_sources sel struct_names entries;
   let idx = build_name_index sel struct_names entries in
@@ -1225,7 +1314,7 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
             add_selected sel key fd src
         | _ -> ());
   (* Remove the bodies that are not selected. *)
-  let entries = strip_bodies sel struct_names entries in
+  let entries = strip_bodies ~base sel struct_names entries in
   if version = 1 then check_v1_restrictions sel;
   (* Register the declarations. The types get the indices of the base AIN. *)
   number_base_types ctx base_info;
@@ -1252,10 +1341,71 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
   let in_base (f : fundecl) =
     Option.is_some (find_base_function base base_info (mangled_name f))
   in
+  let make_v11_array_alloc ~is_member (v : variable) =
+    let dims =
+      let n = List.length v.array_dim in
+      if n > 4 then
+        compile_error "Array variable cannot have more than 4 dimensions"
+          (ASTVariable v);
+      let pad = List.init (4 - n) ~f:(fun _ -> make_expr (ConstInt (-1))) in
+      List.map (v.array_dim @ pad) ~f:Option.some
+    in
+    let var =
+      if is_member then
+        make_expr (Member (make_expr This, v.name, UnresolvedMember))
+      else make_expr (Ident (v.name, UnresolvedIdent))
+    in
+    let func = make_expr (Member (var, "Alloc", UnresolvedMember)) in
+    let call = make_expr (Call (func, dims, UnresolvedCall)) in
+    Initializers.make_stmt (Expression call)
+  in
+  let make_v11_init_stmts ~is_member vars =
+    List.concat_map vars ~f:(fun (v : variable) ->
+        if v.is_const then []
+        else
+          let alloc =
+            if List.is_empty v.array_dim then []
+            else [ make_v11_array_alloc ~is_member v ]
+          in
+          let assign =
+            match v.initval with
+            | None -> []
+            | Some e ->
+                v.initval <- None;
+                let lhs =
+                  if is_member then
+                    make_expr
+                      (Member (make_expr This, v.name, UnresolvedMember))
+                  else make_expr (Ident (v.name, UnresolvedIdent))
+                in
+                let stmt =
+                  match v.type_spec.ty with
+                  | Ref _ -> Initializers.make_stmt (RefAssign (lhs, e))
+                  | _ ->
+                      Initializers.make_stmt
+                        (Expression (make_expr (Assign (EqAssign, lhs, e))))
+                in
+                [ stmt ]
+          in
+          alloc @ assign)
+  in
   let struct_initializers =
     List.filter_map decls ~f:(function
       | StructDef s ->
-          let f = Initializers.struct_initializer ctx s in
+          let f =
+            if version >= 11 && Hash_set.mem sel.structs s.name then
+              let members =
+                List.concat_map s.decls ~f:(function
+                  | MemberDecl ds when not ds.is_const_decls -> ds.vars
+                  | _ -> [])
+              in
+              let stmts = make_v11_init_stmts ~is_member:true members in
+              Initializers.make_function ~class_name:s.name
+                ~class_index:(Hashtbl.find_exn ctx.structs s.name).index
+                (if Initializers.has_constructor s then "2" else "0")
+                stmts
+            else Initializers.struct_initializer ctx s
+          in
           if
             Hash_set.mem sel.structs s.name
             && ((not (Initializers.is_empty_constructor f)) || in_base f)
@@ -1267,13 +1417,38 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
           else None
       | _ -> None)
   in
-  let global_initializer =
-    let f = Initializers.global_initializer decls in
-    if
-      sel.rebuild_globals
-      && ((not (Option.exists f.body ~f:List.is_empty)) || in_base f)
-    then [ f ]
-    else []
+  let global_initializer, v11_global_init_chain =
+    if version >= 11 then
+      if not sel.rebuild_globals then ([], None)
+      else
+        let new_globals =
+          List.concat_map decls ~f:global_vars_with_group
+          |> List.filter_map ~f:(fun ((v : variable), _) ->
+                 match (v.is_const, v.index) with
+                 | false, Some i when i >= base_info.nr_globals -> Some v
+                 | _ -> None)
+        in
+        let init_stmts = make_v11_init_stmts ~is_member:false new_globals in
+        if List.is_empty init_stmts then ([], None)
+        else
+          match Ain.get_function base "0" with
+          | Some orig0 ->
+              let rec pick_name k =
+                let name = sprintf "__sys4c_patch_global_init_%d" k in
+                if Option.is_some (Ain.get_function base name) then
+                  pick_name (k + 1)
+                else name
+              in
+              let helper = Initializers.make_function (pick_name 0) init_stmts in
+              ([ helper ], Some (orig0, helper))
+          | None -> ([ Initializers.make_function "0" init_stmts ], None)
+    else
+      let f = Initializers.global_initializer decls in
+      if
+        sel.rebuild_globals
+        && ((not (Option.exists f.body ~f:List.is_empty)) || in_base f)
+      then ([ f ], None)
+      else ([], None)
   in
   let generated =
     List.map (struct_initializers @ global_initializer) ~f:(fun f -> Function f)
@@ -1475,7 +1650,7 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
     Stdlib.exit 0);
   ConstEval.evaluate_constant_expressions ctx all_decls;
   VariableAlloc.allocate_variables ctx all_decls;
-  if sel.rebuild_globals then (
+  if sel.rebuild_globals && version < 11 then (
     Ain.clear_global_initvals base;
     GlobalInit.write_initvals ctx decls);
   (* Generate the code. *)
@@ -1498,6 +1673,113 @@ let apply ~base ~pje ~sources ~targets ~globals ~keep_crc ~read_file ~debug_info
   List.iter (selected_bodies entries) ~f:(fun (src, block) ->
       compile_block src.debug_path block);
   compile_block "" initializers;
+  (* AIN v12: emit `<Enum>@String` metadata stringifier for each newly added
+     enum so both runtime stringification and sys4dc roundtrip recovery work
+     losslessly. *)
+  if version >= 12 then
+    List.iter decls ~f:(function
+      | Enum { name = Some ename; _ } -> (
+          match Hashtbl.find ctx.enums ename with
+          | Some je when je.enum_index >= base_info.nr_enums ->
+              let fn_name = ename ^ "@String" in
+              if Option.is_none (Ain.get_function base fn_name) then (
+                let f = Ain.add_function base fn_name in
+                let buf = CBuffer.create 128 in
+                let emit0 op =
+                  CBuffer.write_int16 buf (Bytecode.int_of_opcode op)
+                in
+                let emit1 op a =
+                  CBuffer.write_int16 buf (Bytecode.int_of_opcode op);
+                  CBuffer.write_int32 buf a
+                in
+                let base_pos = Ain.code_size base in
+                emit1 Bytecode.FUNC f.index;
+                let addr = base_pos + 6 in
+                emit0 Bytecode.PUSHLOCALPAGE;
+                emit1 Bytecode.PUSH 0;
+                emit0 Bytecode.REF;
+                List.iter je.values ~f:(fun (vname, vval) ->
+                    emit0 Bytecode.DUP;
+                    emit1 Bytecode.PUSH vval;
+                    emit0 Bytecode.EQUALE;
+                    let next_addr = base_pos + buf.pos + 16 in
+                    emit1 Bytecode.IFZ next_addr;
+                    emit0 Bytecode.POP;
+                    emit1 Bytecode.S_PUSH (Ain.add_string base vname);
+                    emit0 Bytecode.RETURN);
+                emit0 Bytecode.POP;
+                emit1 Bytecode.S_PUSH (Ain.add_string base "");
+                emit0 Bytecode.RETURN;
+                emit1 Bytecode.ENDFUNC f.index;
+                Ain.append_bytecode base buf;
+                Ain.write_function base
+                  {
+                    f with
+                    address = addr;
+                    return_type = Ain.Type.String;
+                    nr_args = 1;
+                    vars =
+                      [
+                        Ain.Variable.make ~index:0 "value"
+                          (Ain.Type.Enum je.enum_index);
+                      ];
+                  })
+          | _ -> ())
+      | _ -> ());
+  Option.iter v11_global_init_chain ~f:(fun (orig0, helper) ->
+      let helper_idx = Option.value_exn helper.index in
+      let code = Ain.get_code base in
+      let insns =
+        Verify12.function_code base code ~index:orig0.index
+          ~address:orig0.address ~limit:(Bytes.length code)
+      in
+      let strip_endfunc = function
+        | { Verify12.op = Bytecode.ENDFUNC; args = [ n ]; _ } :: rest
+          when n = orig0.index ->
+            rest
+        | xs -> xs
+      in
+      let strip_return = function
+        | { Verify12.op = Bytecode.RETURN; _ } :: rest -> rest
+        | xs -> xs
+      in
+      let body_insns =
+        insns |> List.rev |> strip_endfunc |> strip_return |> List.rev
+      in
+      List.iter body_insns ~f:(fun (i : Verify12.insn) ->
+          match i.op with
+          | Bytecode.SWITCH | Bytecode.STRSWITCH ->
+              raise_message
+                "AIN v11+: cannot chain global initializer `0` containing SWITCH"
+          | Bytecode.RETURN ->
+              raise_message
+                "AIN v11+: cannot chain global initializer `0` with early RETURN"
+          | _ -> ());
+      let buf = CBuffer.create 1024 in
+      let emit0 op = CBuffer.write_int16 buf (Bytecode.int_of_opcode op) in
+      let emit1 op a =
+        CBuffer.write_int16 buf (Bytecode.int_of_opcode op);
+        CBuffer.write_int32 buf a
+      in
+      emit1 Bytecode.FUNC orig0.index;
+      let new_addr = Ain.code_size base + 6 in
+      let delta = new_addr - orig0.address in
+      let is_addr_arg (op : Bytecode.opcode) k =
+        match (op, k) with
+        | (Bytecode.JUMP | Bytecode.IFZ | Bytecode.IFNZ), 0 -> true
+        | Bytecode.DG_CALL, 1 -> true
+        | _ -> false
+      in
+      List.iter body_insns ~f:(fun (i : Verify12.insn) ->
+          emit0 i.op;
+          List.iteri i.args ~f:(fun k a ->
+              CBuffer.write_int32 buf
+                (if is_addr_arg i.op k then a + delta else a)));
+      emit1 Bytecode.CALLFUNC helper_idx;
+      emit0 Bytecode.RETURN;
+      emit1 Bytecode.ENDFUNC orig0.index;
+      Ain.append_bytecode base buf;
+      Ain.write_function base { orig0 with address = new_addr });
   if keep_crc then
     Array.iteri base_crcs ~f:(fun i crc ->
         let f = Ain.get_function_by_index base i in

@@ -18,6 +18,7 @@ alice-tools-0.10.0/
 *.jam
 *.ex
 *.afa
+*.asd
 
 # OS / IDE
 .DS_Store

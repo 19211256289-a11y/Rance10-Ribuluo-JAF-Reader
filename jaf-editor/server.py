@@ -18,7 +18,10 @@ ED = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(ED)
 sys.path.insert(0, ED)
 import ainstr
+import aincheck
 import jam_normalize
+import writeback_outjam
+import ide_symbols
 
 WORK = os.path.join(ED, 'work')
 BIN = os.path.join(ED, 'bin')
@@ -321,6 +324,7 @@ class Index:
             self.lower = None      # relpath -> 全文小写（代码搜索用）
             self.by_file = None    # relpath -> [f, ...]
             self.version = time.time()
+            SYMBOLS.invalidate()
 
     def load(self):
         if self.funcs is not None:
@@ -360,15 +364,23 @@ class Index:
                     if fn:
                         funcs.append(dict(name=fn, sig=l[:-1], file=name, start=i, end=i, stub=True))
                 i += 1
-        # 同名（重载/成对的访问器）编号
+        # 同名（重载/成对的访问器）编号，以及同签名（const / 非 const 成对方法）序号
         seen = {}
+        seen_sig = {}
         for k, f in enumerate(funcs):
             f['id'] = k
             key = f['name']
             f['ord'] = seen.get(key, 0)
             seen[key] = f['ord'] + 1
+            pkey = sig_param_key(f['sig'])
+            f['sig_key'] = pkey
+            skey = (key, pkey)
+            f['sig_ord'] = seen_sig.get(skey, 0)
+            seen_sig[skey] = f['sig_ord'] + 1
         for f in funcs:
             f['dup'] = seen[f['name']] > 1
+            f['twin'] = seen_sig[(f['name'], f['sig_key'])] > 1
+        self.sig_set = set(seen_sig.keys())
         # 往返验证：None=没有数据或没有函数体，'ok'=原样重编译后与原版等价，
         # 'diff'=不一致，'fail: ...'=含编译器暂不支持的写法
         rt = load_roundtrip()
@@ -489,7 +501,49 @@ class Index:
             self.jam, self.jam_path, self.jam_mtime = idx, jpath, mtime
 
 
+SYMBOLS = ide_symbols.SymbolIndex()
 INDEX = Index()
+
+
+def ensure_symbols():
+    INDEX.load()
+    SYMBOLS.ensure(SRC, INDEX.funcs, from_sj, load_map(), new_patches=_new_patch_list_safe())
+    return SYMBOLS
+
+
+def parse_diagnostics(out_text):
+    """从 sys4c 输出中提取结构化诊断信息 [{target, line, col, end_col, message}] 供行内波浪线与问题面板跳转。"""
+    diags = []
+    if not out_text:
+        return diags
+    lines = out_text.split('\n')
+    rx1 = re.compile(r'【([^】]+)】:(\d+)(?::(\d+)(?:-(\d+))?)?:\s*(.+)$')
+    rx2 = re.compile(r'【([^】]+)】.*?(?:line|第)\s*(\d+)\s*行?[:：]?\s*(.*)$', re.I)
+    for idx, ln in enumerate(lines):
+        m = rx1.search(ln)
+        if m:
+            msg = m.group(5).strip()
+            # 紧跟的下一行如果是具体错误说明（如 "Undefined variable: ..."），合并进来
+            if not msg and idx + 1 < len(lines):
+                msg = lines[idx + 1].strip()
+            diags.append(dict(
+                target=m.group(1),
+                line=int(m.group(2)),
+                col=int(m.group(3)) if m.group(3) else 1,
+                end_col=int(m.group(4)) if m.group(4) else 0,
+                message=msg or ln.strip(),
+            ))
+            continue
+        m2 = rx2.search(ln)
+        if m2:
+            diags.append(dict(
+                target=m2.group(1),
+                line=int(m2.group(2)),
+                col=1,
+                end_col=0,
+                message=(m2.group(3) or ln).strip(),
+            ))
+    return diags
 
 
 def func_name(sig):
@@ -519,6 +573,48 @@ def func_name(sig):
             break
     name = sig[start:paren]
     return name or None
+
+
+def sig_param_key(sig):
+    """提取函数签名的规范化参数类型列表（与 sys4c patch.ml 的 function_key 对应），用于区分 const / 非 const 成对重载。"""
+    rp = sig.rfind(')')
+    if rp < 0:
+        return ''
+    depth = 0
+    lp = -1
+    for i in range(rp, -1, -1):
+        if sig[i] == ')':
+            depth += 1
+        elif sig[i] == '(':
+            depth -= 1
+            if depth == 0:
+                lp = i
+                break
+    if lp < 0:
+        return ''
+    inner = sig[lp + 1:rp].strip()
+    if not inner or inner == 'void':
+        return ''
+    parts, cur, ad = [], [], 0
+    for ch in inner:
+        if ch == '<':
+            ad += 1
+        elif ch == '>':
+            ad = max(0, ad - 1)
+        elif ch == ',' and ad == 0:
+            parts.append(''.join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    if cur:
+        parts.append(''.join(cur).strip())
+    types = []
+    for p in parts:
+        p = p.split('=', 1)[0].strip()
+        m = re.match(r'^(.+?)\s+[A-Za-z_\u0080-\uffff][0-9A-Za-z_\u0080-\uffff]*$', p)
+        ty = m.group(1).strip() if m else p
+        types.append(re.sub(r'\s+', ' ', ty))
+    return ','.join(types)
 
 
 def mangled_names(f):
@@ -594,10 +690,36 @@ def patch_path(f):
 HEADER = '// jaf-editor: '
 # 第二行：保存时只改了注释的补丁（注释补丁）。构建时不编译；原函数变了就标为过期。
 KIND_MARK = '// jaf-editor-kind: comments'
-# 第二行：新函数补丁（2026-11-25 加）。文件名 new__<名字>.jaf，内容是工程里没有的函数/方法，
+# 第二行：新函数补丁（2026-11-25 加）。文件名 new__<名字>.jaf，内容是工程里没有的函数/方法/全局变量，
 # 构建时和普通补丁一样编译；在函数列表里排在反编译出的函数后面（id = 函数数 + 序号）。
 NEW_MARK = '// jaf-editor-kind: new'
+# 第二行（代码补丁保存时自动写入）：保存时对应原基底函数的代码指纹，用于检测外部 AIN/out.jam 更新冲突。
+BASE_MARK = '// jaf-editor-base: '
 NEW_PREFIX = 'new__'
+
+
+def base_code_hash(f):
+    return hashlib.sha256(code_key(INDEX.source(f)).encode('utf-8')).hexdigest()[:16]
+
+
+def patch_meta(path):
+    """返回 (kind_mark, base_hash)：kind_mark 为 'comment'|'new'|None，base_hash 为 16 位十六进制或 None。"""
+    kind_mark, base_hash = None, None
+    with open(path, encoding='utf-8') as fh:
+        l1 = fh.readline().rstrip('\n')
+        if not l1.startswith(HEADER):
+            return None, None
+        for _ in range(2):
+            ln = fh.readline().rstrip('\n')
+            if ln == KIND_MARK:
+                kind_mark = 'comment'
+            elif ln == NEW_MARK:
+                kind_mark = 'new'
+            elif ln.startswith(BASE_MARK):
+                base_hash = ln[len(BASE_MARK):].strip()
+            else:
+                break
+    return kind_mark, base_hash
 
 
 def read_patch(path):
@@ -606,9 +728,14 @@ def read_patch(path):
     if text.startswith(HEADER):
         first, _, text = text.partition('\n')
         name = first[len(HEADER):].strip()
-    for mark in (KIND_MARK, NEW_MARK):
-        if text.startswith(mark + '\n'):
-            text = text[len(mark) + 1:]
+    for _ in range(2):
+        if text.startswith(KIND_MARK + '\n'):
+            text = text[len(KIND_MARK) + 1:]
+        elif text.startswith(NEW_MARK + '\n'):
+            text = text[len(NEW_MARK) + 1:]
+        elif text.startswith(BASE_MARK):
+            _, _, text = text.partition('\n')
+        else:
             break
     return name, text
 
@@ -620,11 +747,11 @@ def patch_second_line(path):
 
 
 def patch_marked_comments(path):
-    return patch_second_line(path) == KIND_MARK
+    return patch_meta(path)[0] == 'comment'
 
 
 def patch_marked_new(path):
-    return patch_second_line(path) == NEW_MARK
+    return patch_meta(path)[0] == 'new'
 
 
 WORD = re.compile(r'[0-9A-Za-z_\u0080-\uffff]')
@@ -683,18 +810,15 @@ def patch_target(fn):
 
 
 def patch_kind(fn, text):
-    """'comment'：保存时只改了注释（文件第二行有 KIND_MARK），现在代码仍与原始源码相同；
-    'stale'：保存时是注释补丁，但原函数后来变了；'code'：普通补丁。
-    没有标记的补丁一律按普通补丁编译——即使代码与原始源码相同（例如 2026-11-23 那 6 个
-    “原样重编译”的补丁，部署的就是重编译后的版本）。'new'：新函数补丁（第二行 NEW_MARK）。"""
+    """'comment'：保存时只改了注释（文件带 KIND_MARK），现在代码仍与原始源码相同；
+    'stale'：保存时是注释补丁，但原函数后来变了；
+    'conflict'：代码补丁记录了保存时的基底指纹（BASE_MARK），但原基底函数后来被外部流程改过；
+    'code'：普通代码补丁；'new'：新函数/全局变量补丁（带 NEW_MARK）。"""
     path = os.path.join(PATCHES, fn)
-    second = patch_second_line(path)
-    if second == NEW_MARK:
+    kmark, bhash = patch_meta(path)
+    if kmark == 'new':
         return 'new'
-    if second != KIND_MARK:
-        return 'code'
     f = patch_target(fn)
-    # 每次列补丁都要判断；结果按（补丁文件、工程）缓存
     try:
         st = os.stat(path)
         key = (fn, st.st_mtime_ns, st.st_size, id(INDEX.funcs))
@@ -702,8 +826,14 @@ def patch_kind(fn, text):
         key = None
     if key is not None and key in KIND_CACHE:
         return KIND_CACHE[key]
-    kind = 'comment' if (f is not None and not f.get('stub')
-                         and code_key(text) == code_key(INDEX.source(f))) else 'stale'
+    if kmark == 'comment':
+        kind = 'comment' if (f is not None and not f.get('stub')
+                             and code_key(text) == code_key(INDEX.source(f))) else 'stale'
+    elif bhash:
+        kind = 'code' if (f is not None and not f.get('stub')
+                          and base_code_hash(f) == bhash) else 'conflict'
+    else:
+        kind = 'code'
     if key is not None:
         if len(KIND_CACHE) > 500:
             KIND_CACHE.clear()
@@ -719,7 +849,15 @@ def list_patches():
     for fn in sorted(os.listdir(PATCHES)):
         if fn.endswith('.jaf'):
             name, text = read_patch(os.path.join(PATCHES, fn))
-            res.append(dict(file=fn, name=name or fn[:-4], text=text, kind=patch_kind(fn, text)))
+            tf = patch_target(fn)
+            res.append(dict(
+                file=fn,
+                name=name or fn[:-4],
+                text=text,
+                kind=patch_kind(fn, text),
+                ord=(tf['ord'] if tf else 0),
+                sig_ord=(tf.get('sig_ord', 0) if tf else 0),
+            ))
     return res
 
 
@@ -780,45 +918,369 @@ def strip_code_noise(text):
     return ''.join(out)
 
 
-def defined_functions(src):
-    """源码里顶层定义的函数（类外定义的方法写作 类::方法），按出现顺序。"""
+_ID_CH = r'0-9A-Za-z_\u0080-\uffff'
+
+
+def _split_top_level(text, sep):
+    """按顶层分隔符 sep 切分，忽略 () [] {} <> 内部。"""
+    out, cur = [], []
+    dp = db = dc = da = 0
+    for ch in text:
+        if ch == '(':
+            dp += 1
+        elif ch == ')':
+            dp = max(0, dp - 1)
+        elif ch == '[':
+            db += 1
+        elif ch == ']':
+            db = max(0, db - 1)
+        elif ch == '{':
+            dc += 1
+        elif ch == '}':
+            dc = max(0, dc - 1)
+        elif ch == '<':
+            da += 1
+        elif ch == '>':
+            da = max(0, da - 1)
+        elif ch == sep and dp == db == dc == da == 0:
+            out.append(''.join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    if cur:
+        out.append(''.join(cur))
+    return out
+
+
+def _extract_var_names_from_stmt(stmt):
+    """从顶层变量/常量声明语句中提取 (is_const, [name, ...])。"""
+    s = stmt.strip().rstrip(';').strip()
+    if not s:
+        return False, []
+    is_const = False
+    if re.match(r'^const\b', s):
+        is_const = True
+        s = re.sub(r'^const\s+', '', s).strip()
+    # 去掉前导类型修饰符与类型名（支持 ref、array@T、option<T>、A::B）
+    m_ty = re.match(
+        r'^(?:(?:ref|const)\s+)*(?:array@)?(?:option<[^>]+>|[' + _ID_CH + r':<>]+(?:\s*<[^>]+>)?)\s+(.+)$',
+        s, re.S,
+    )
+    if not m_ty:
+        return is_const, []
+    rest = m_ty.group(1).strip()
     names = []
+    for part in _split_top_level(rest, ','):
+        part = part.strip()
+        if not part:
+            continue
+        lhs = _split_top_level(part, '=')[0].strip()
+        m_id = re.match(r'^([' + _ID_CH + r']+)', lhs)
+        if m_id:
+            names.append(m_id.group(1))
+    return is_const, names
+
+
+def _analyze_struct_body(cls_name, is_interface, has_implements, body):
+    """分析 class/struct 体内是否仅声明方法（用于保护已有游戏类成员变量不被误改）。"""
+    short_cls = cls_name.rsplit('::', 1)[-1]
+    has_member_var = False
+    has_ctor_or_dtor = False
+    has_inline_body = False
+    methods = []  # [(Class::Method, sig_key)]
+
+    i, n = 0, len(body)
+    cur = []
     depth = 0
-    lines = strip_code_noise(src).split('\n')
-    for k, line in enumerate(lines):
-        s = line.strip()
-        if depth == 0 and s and '(' in s and not s.endswith(';') and \
-                not re.match(r'(class|struct|interface|const|enum|functype|delegate)\b', s):
-            # 定义：签名后面（同一行或下一行）是 {
-            rest = s.rstrip('{').rstrip()
-            nxt = next((l.strip() for l in lines[k + 1:] if l.strip()), '')
-            if s.endswith('{') or nxt.startswith('{'):
-                fn = func_name(rest)
-                if fn and fn not in names:
-                    names.append(fn)
-        depth += line.count('{') - line.count('}')
-        depth = max(depth, 0)
-    return names
+    while i < n:
+        ch = body[i]
+        if ch == '{':
+            has_inline_body = True
+            head = ''.join(cur).strip()
+            cur = []
+            # 跳过内联函数体直到匹配 }
+            depth = 1
+            i += 1
+            while i < n and depth > 0:
+                if body[i] == '{':
+                    depth += 1
+                elif body[i] == '}':
+                    depth -= 1
+                i += 1
+            if head:
+                head = re.sub(r'^(?:public|private)\s*:\s*', '', head).strip()
+                if '(' in head:
+                    fn = func_name(head)
+                    if fn in (short_cls, '~' + short_cls):
+                        has_ctor_or_dtor = True
+                    elif fn:
+                        methods.append((cls_name + '::' + fn, sig_param_key(head)))
+            continue
+        if ch == ';':
+            stmt = ''.join(cur).strip()
+            cur = []
+            i += 1
+            # 去掉可能紧跟的前导访问控制标签
+            while True:
+                m_acc = re.match(r'^(?:public|private)\s*:\s*(.*)$', stmt, re.S)
+                if not m_acc:
+                    break
+                stmt = m_acc.group(1).strip()
+            if not stmt or re.match(r'^const\b', stmt):
+                continue
+            if '(' in stmt and not re.match(r'^delegate\b', stmt):
+                fn = func_name(stmt)
+                if fn in (short_cls, '~' + short_cls):
+                    has_ctor_or_dtor = True
+                elif fn:
+                    methods.append((cls_name + '::' + fn, sig_param_key(stmt)))
+            else:
+                has_member_var = True
+            continue
+        cur.append(ch)
+        i += 1
+    adds_methods_only = (
+        (not is_interface) and (not has_implements)
+        and (not has_member_var) and (not has_ctor_or_dtor) and (not has_inline_body)
+    )
+    return dict(
+        name=cls_name,
+        is_interface=is_interface,
+        has_implements=has_implements,
+        has_member_var=has_member_var,
+        has_ctor_or_dtor=has_ctor_or_dtor,
+        has_inline_body=has_inline_body,
+        adds_methods_only=adds_methods_only,
+        methods=methods,
+    )
+
+
+def extract_new_decls(src):
+    """解析新补丁源码里的全部顶层声明：函数/重载、结构体/类、枚举、委托、functype、全局变量、常量。"""
+    clean = strip_code_noise(src)
+    decls = dict(
+        functions=[],      # [(name, sig_key)]
+        structs=[],        # [dict(name, is_interface, adds_methods_only, methods, ...)]
+        enums=[],          # [name]
+        anon_enums=0,
+        delegates=[],      # [name]
+        functypes=[],      # [name]
+        globals=[],        # [name]
+        consts=[],         # [name]
+        global_groups=[],  # [name]
+    )
+    i, n = 0, len(clean)
+    buf = []
+    while i < n:
+        ch = clean[i]
+        if ch == '{':
+            header = ''.join(buf).strip()
+            buf = []
+            # 找到配对的 }
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if clean[j] == '{':
+                    depth += 1
+                elif clean[j] == '}':
+                    depth -= 1
+                j += 1
+            body = clean[i + 1:j - 1]
+            i = j
+            # 跳过紧跟的 ;（struct/class/enum 尾部）
+            while i < n and clean[i].isspace():
+                i += 1
+            if i < n and clean[i] == ';':
+                i += 1
+            if not header:
+                continue
+            m_st = re.match(r'^(class|struct|interface)\s+([' + _ID_CH + r':]+)\s*(.*)$', header, re.S)
+            if m_st:
+                kind_kw, sname, tail = m_st.group(1), m_st.group(2), m_st.group(3).strip()
+                has_impl = bool(tail)
+                decls['structs'].append(_analyze_struct_body(sname, kind_kw == 'interface', has_impl, body))
+                continue
+            m_en = re.match(r'^enum(?:\s+([' + _ID_CH + r':]+))?\s*$', header)
+            if m_en:
+                if m_en.group(1):
+                    decls['enums'].append(m_en.group(1))
+                else:
+                    decls['anon_enums'] += 1
+                continue
+            m_gg = re.match(r'^globalgroup\s+([' + _ID_CH + r']+)$', header)
+            if m_gg:
+                decls['global_groups'].append(m_gg.group(1))
+                for sub in _split_top_level(body, ';'):
+                    ic, vnames = _extract_var_names_from_stmt(sub)
+                    (decls['consts'] if ic else decls['globals']).extend(vnames)
+                continue
+            if '(' in header:
+                fn = func_name(header)
+                if fn:
+                    decls['functions'].append((fn, sig_param_key(header)))
+            continue
+        if ch == ';':
+            stmt = ''.join(buf).strip()
+            buf = []
+            i += 1
+            if not stmt:
+                continue
+            m_dg = re.match(r'^(delegate|functype)\s+.+?\b([' + _ID_CH + r':]+)\s*\(', stmt, re.S)
+            if m_dg:
+                (decls['delegates'] if m_dg.group(1) == 'delegate' else decls['functypes']).append(m_dg.group(2))
+                continue
+            if re.match(r'^(class|struct|interface|enum|globalgroup)\b', stmt):
+                continue
+            # 忽略带括号但无 '=' 的纯前向函数声明（例如 void Foo(int x);）
+            if '(' in stmt and '=' not in stmt:
+                continue
+            ic, vnames = _extract_var_names_from_stmt(stmt)
+            (decls['consts'] if ic else decls['globals']).extend(vnames)
+            continue
+        buf.append(ch)
+        i += 1
+    return decls
+
+
+def defined_functions(src):
+    """源码里顶层定义的函数名（按出现顺序去重）。"""
+    out = []
+    for fn, _ in extract_new_decls(src)['functions']:
+        if fn not in out:
+            out.append(fn)
+    return out
+
+
+def _new_decl_summary(decls):
+    parts = []
+    if decls['functions']:
+        parts.append('%d 个函数' % len(decls['functions']))
+    new_st = [s['name'] for s in decls['structs'] if not s['adds_methods_only']]
+    ext_st = [s['name'] for s in decls['structs'] if s['adds_methods_only']]
+    if new_st:
+        parts.append('%d 个结构体/类（%s）' % (len(new_st), '、'.join(new_st[:4])))
+    if ext_st:
+        parts.append('扩展已有类 %s' % '、'.join(ext_st[:4]))
+    if decls['enums']:
+        parts.append('%d 个枚举（%s）' % (len(decls['enums']), '、'.join(decls['enums'][:4])))
+    if decls['delegates']:
+        parts.append('%d 个委托（%s）' % (len(decls['delegates']), '、'.join(decls['delegates'][:4])))
+    if decls['globals']:
+        parts.append('%d 个全局变量' % len(decls['globals']))
+    if decls['consts']:
+        parts.append('%d 个常量' % len(decls['consts']))
+    return '、'.join(parts) or '声明补丁'
+
+
+def _source_order_tier(src):
+    """补丁编译排序权重：0=含新建 struct/class/enum/delegate；1=含全局/常量/已有类扩展；2=纯函数/方法。"""
+    d = extract_new_decls(src)
+    has_new_types = any(not s['adds_methods_only'] for s in d['structs']) or bool(d['enums'] or d['delegates'])
+    if has_new_types:
+        return 0
+    if d['structs'] or d['globals'] or d['consts']:
+        return 1
+    return 2
+
+
+def _order_patch_sources(sources):
+    """将含新建类型声明的补丁排在最前，确保跨补丁引用与类外方法按序注册。"""
+    return sorted(sources, key=lambda item: _source_order_tier(item[1]))
 
 
 def check_new_source(src, own_file=None):
-    """新函数补丁的检查：返回 (函数名列表, 错误文字或 '')。"""
-    names = defined_functions(src)
-    if not names:
-        return names, '没有找到函数定义。新函数补丁里要写完整的函数，例如：\nint RMyFunc(int x)\n{\n\treturn x;\n}'
-    INDEX.load()
-    existing = {f['name'] for f in INDEX.funcs}
+    """新补丁预检：支持新函数、已有函数新参数重载、新建 struct/class/enum/delegate、纯全局/常量补丁及跨补丁查重。
+    返回 (主标识名列表, 错误文字或 '')。"""
+    d = extract_new_decls(src)
+    primary_names = []
+    for fn, _ in d['functions']:
+        if fn not in primary_names:
+            primary_names.append(fn)
+    if not primary_names:
+        for nm in ([s['name'] for s in d['structs'] if not s['adds_methods_only']]
+                   + d['enums'] + d['delegates'] + d['globals'] + d['consts']
+                   + [s['name'] for s in d['structs']]):
+            if nm not in primary_names:
+                primary_names.append(nm)
     errs = []
-    for n in names:
-        if n in existing:
-            errs.append('「%s」是工程里已有的函数：请在左侧打开它直接修改，新函数补丁里只放新函数。' % n)
+    if d['anon_enums']:
+        errs.append('AIN v12 要求命名枚举，不支持匿名 enum { ... };，请写 enum RMyEnum { A = 0, B = 1 };。')
+    for ft in d['functypes']:
+        errs.append('「%s」：AIN v12 不支持 functype，请改用 delegate 声明委托类型。' % ft)
+    if not primary_names:
+        if errs:
+            return [], '\n'.join(errs)
+        return [], (
+            '没有找到有效的函数、类型（struct/class/enum/delegate）或全局/常量声明。示例：\n'
+            'struct RMyState { int phase = 1; array@int orbs[6]; };\n'
+            'int RMyFunc(int x) { return x; }'
+        )
+
+    INDEX.load()
+    sym = ensure_symbols()
+    base_sigs = getattr(INDEX, 'sig_set', set())
+
+    # 结构体/类：放开新建 struct/class 与已有类纯方法扩展，严禁修改已有游戏类成员变量/构造/析构（保护旧存档！）
+    seen_st = set()
+    for s in d['structs']:
+        sn = s['name']
+        if s['is_interface']:
+            errs.append('「%s」：暂不支持新建 interface，请改用 struct 或 class。' % sn)
+            continue
+        if sn in seen_st:
+            errs.append('「%s」在当前补丁中重复定义了。' % sn)
+        seen_st.add(sn)
+        if sn in sym._base_classes:
+            if not s['adds_methods_only']:
+                errs.append(
+                    '「%s」是游戏已有类/结构体：为保护既有存档反序列化布局，禁止修改其成员变量、构造或析构函数；'
+                    '请使用全新名称新建 struct/class，或仅在 class 中声明要追加的新方法并在类外定义。' % sn
+                )
+
+    # 枚举 / 委托 / 全局变量与基底查重 + 文件内查重
+    for label, key, base_tbl in [
+        ('枚举', 'enums', sym._base_enums),
+        ('委托', 'delegates', sym._base_delegates),
+        ('全局变量', 'globals', sym._base_globals),
+    ]:
+        seen = set()
+        for nm in d[key]:
+            if nm in seen:
+                errs.append('%s「%s」在当前补丁中重复声明了。' % (label, nm))
+            seen.add(nm)
+            if nm in base_tbl:
+                errs.append('%s「%s」在工程基底中已存在，不可重复定义。' % (label, nm))
+
+    # 函数：按 (函数名, 参数类型列表) 查重，放行合法的新参数重载！
+    seen_fn_sig = set()
+    for fn, pkey in d['functions']:
+        sig_disp = '%s(%s)' % (fn, pkey)
+        if (fn, pkey) in seen_fn_sig:
+            errs.append('函数「%s」在当前补丁中重复定义了。' % sig_disp)
+        seen_fn_sig.add((fn, pkey))
+        if (fn, pkey) in base_sigs:
+            errs.append(
+                '「%s」是工程里已有的同名同参函数：请在左侧打开它直接修改；'
+                '若要给已有函数添加新重载，请使用不同的参数类型列表。' % sig_disp
+            )
+
+    # 跨补丁查重（对比其他 new__*.jaf）
     for e in new_entries():
         if e['file'] == own_file:
             continue
-        dup = set(names) & set(defined_functions(e['text']))
-        for n in sorted(dup):
-            errs.append('「%s」已经在另一个新函数补丁 patches\\%s 里定义了。' % (n, e['file']))
-    return names, '\n'.join(errs)
+        od = extract_new_decls(e['text'])
+        dup_fn = seen_fn_sig & set(od['functions'])
+        for fn, pkey in sorted(dup_fn):
+            errs.append('函数「%s(%s)」已经在另一个新补丁 patches\\%s 里定义了。' % (fn, pkey, e['file']))
+        own_new_st = {s['name'] for s in d['structs'] if not s['adds_methods_only']}
+        oth_new_st = {s['name'] for s in od['structs'] if not s['adds_methods_only']}
+        for sn in sorted(own_new_st & oth_new_st):
+            errs.append('结构体/类「%s」已经在另一个新补丁 patches\\%s 里定义了。' % (sn, e['file']))
+        for label, key in [('枚举', 'enums'), ('委托', 'delegates'), ('全局变量', 'globals'), ('常量', 'consts')]:
+            for nm in sorted(set(d[key]) & set(od[key])):
+                errs.append('%s「%s」已经在另一个新补丁 patches\\%s 里定义了。' % (label, nm, e['file']))
+
+    return primary_names, '\n'.join(errs)
 
 
 def new_file_name(name):
@@ -832,6 +1294,8 @@ def new_file_name(name):
 COMMENT_NOTE = '只改了注释：构建和部署时不会重新编译这个函数，游戏里的代码保持原样。'
 STALE_NOTE = ('这个注释补丁已过期：原函数的代码后来变了（常规 out.jam 流程改过它），'
               '补丁里的代码已经不是现在的版本。构建时不会应用它；请对照原始源码重新加注释，或者「还原」。')
+CONFLICT_NOTE = ('基底冲突：保存这个代码补丁后，原基底函数已被外部流程（如 out.jam）修改。'
+                 '为避免静默覆盖新版本，构建已自动拦截！请打开右侧「对比基底」合并最新改动后重新「确认并保存」，或点「还原」。')
 
 
 def patch_digest(patches):
@@ -852,7 +1316,7 @@ def find_func(name, ordinal=0):
 # ----------------------------------------------------------------- 编译
 
 def run_patch(sources, out_path):
-    """sources: [(显示名, 源码文本)]。返回 (ok, 输出文本)。"""
+    """sources: [(显示名, 源码文本)] 或 [(显示名, 源码文本, sig_ord)]。返回 (ok, 输出文本)。"""
     st = load_state()
     fwd = load_map()
     sync_clean(st)
@@ -862,11 +1326,18 @@ def run_patch(sources, out_path):
     os.makedirs(pdir)
     cmd = [SYS4C, 'patch', PJE, '--keep-crc', '--base-ain', BASE_SJ, '-o', out_path]
     names = {}
-    for k, (name, text) in enumerate(sources):
+    for k, item in enumerate(sources):
+        if len(item) == 3:
+            name, text, sig_ord = item
+        else:
+            name, text = item
+            sig_ord = 0
         fn = os.path.join(pdir, 'p%03d.jaf' % k)
         open(fn, 'w', encoding='utf-8', newline='\n').write(to_sj(text.replace('\r\n', '\n'), fwd))
         names[os.path.basename(fn)] = name
         cmd += ['--source', fn]
+        if sig_ord and sig_ord > 0:
+            cmd += ['--source-ordinal', '%s=%d' % (fn, sig_ord)]
     if os.path.exists(out_path):
         os.remove(out_path)
     code, out = run(cmd, cwd=WORK)
@@ -915,15 +1386,63 @@ def api_check(body):
     if bad_gbk:
         return dict(ok=False, output='源码包含无法用 GBK 编码的字符（构建回写 AIN 会失败）：' + ''.join(bad_gbk[:30]))
     # 新函数补丁总是一起编译：被检查的代码可能调用里面的函数
-    news = [(p['name'], p['text']) for p in all_patches if p['kind'] == 'new' and p['file'] != own]
-    others = [(p['name'], p['text']) for p in all_patches if p['kind'] == 'code' and p['file'] != own]
+    news = [(p['name'], p['text'], 0) for p in all_patches if p['kind'] == 'new' and p['file'] != own]
+    others = [(p['name'], p['text'], p.get('sig_ord', 0)) for p in all_patches if p['kind'] == 'code' and p['file'] != own]
     with_others = bool(body.get('with_patches'))
-    sources = news + (others if with_others else []) + [(name, src)]
+    cur_sig_ord = f.get('sig_ord', 0) if f else 0
+    sources = _order_patch_sources(news + (others if with_others else []) + [(name, src, cur_sig_ord)])
     ok, out = run_patch(sources, os.path.join(WORK, 'check.sj.ain'))
+    diags = [] if ok else parse_diagnostics(out)
     out = out or ('编译通过' if ok else '编译失败（没有输出）')
     if ok and f and f.get('rt') == 'diff':
         out += '\n' + RT_WARN['diff']
-    return dict(ok=ok, output=out)
+    return dict(ok=ok, output=out, diagnostics=diags)
+
+
+def api_check_all(body):
+    """一键联动检查全部代码补丁与新函数补丁（可选带入编辑器中尚未保存的当前缓冲）。"""
+    INDEX.load()
+    all_patches = list_patches()
+    conflicts = [p['name'] for p in all_patches if p['kind'] == 'conflict']
+    if conflicts:
+        return dict(ok=False, diagnostics=[], output=(
+            '存在 %d 个基底冲突补丁，请先合并冲突后再检查：\n  - %s'
+        ) % (len(conflicts), '\n  - '.join(conflicts)))
+    patches = [p for p in all_patches if p['kind'] in BUILT_KINDS]
+    # 若前端传入当前未保存内容，将其替换/加入本次联动检查
+    cur_src = body.get('source')
+    cur_id = body.get('id')
+    if cur_src is not None and cur_id is not None:
+        if is_new_request(body):
+            ent = find_new_req(body)
+            own = ent['file'] if ent else None
+            names, err = check_new_source(cur_src, own)
+            if err:
+                return dict(ok=False, diagnostics=[], output=err)
+            patches = [p for p in patches if p['file'] != own]
+            patches.append(dict(name=names[0], text=cur_src, sig_ord=0, kind='new', file=own or ''))
+        else:
+            f = INDEX.funcs[int(cur_id)]
+            own = os.path.basename(patch_path(f))
+            has_code = os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
+            if has_code or code_key(cur_src) != code_key(INDEX.source(f)):
+                patches = [p for p in patches if p['file'] != own]
+                patches.append(dict(name=f['name'], text=cur_src, sig_ord=f.get('sig_ord', 0), kind='code', file=own))
+    if not patches:
+        return dict(ok=True, diagnostics=[], output='当前没有需要联动编译的代码补丁或新函数补丁。')
+    for p in patches:
+        bad_gbk = sorted({ch for ch in p['text'] if ord(ch) > 0x7F and not _gbk_ok(ch)})
+        if bad_gbk:
+            return dict(ok=False, diagnostics=[], output='【%s】包含无法用 GBK 编码的字符：%s' % (p['name'], ''.join(bad_gbk[:30])))
+    ok, out = run_patch(_order_patch_sources([(p['name'], p['text'], p.get('sig_ord', 0)) for p in patches]),
+                        os.path.join(WORK, 'check_all.sj.ain'))
+    diags = [] if ok else parse_diagnostics(out)
+    if ok:
+        msg = '全部 %d 个补丁联动编译通过：%s' % (len(patches), '、'.join(p['name'] for p in patches))
+        if out:
+            msg += '\n' + out
+        return dict(ok=True, output=msg, diagnostics=[])
+    return dict(ok=False, output=out or '联动检查失败（没有输出）', diagnostics=diags)
 
 
 def _gbk_ok(ch):
@@ -939,6 +1458,12 @@ def api_build(body):
         return dict(ok=False, output=READ_ONLY_MSG)
     st = load_state()
     all_patches = list_patches()
+    conflicts = [p['name'] for p in all_patches if p['kind'] == 'conflict']
+    if conflicts:
+        return dict(ok=False, output=(
+            '构建已拦截：%d 个代码补丁对应的基底函数已被外部流程修改，继续构建会覆盖最新改动：\n  - %s\n'
+            '请先打开对应函数查看右侧「对比基底」合并改动并重新保存，或还原后再构建。'
+        ) % (len(conflicts), '\n  - '.join(conflicts)))
     patches = [p for p in all_patches if p['kind'] in BUILT_KINDS]
     comment = [p['name'] for p in all_patches if p['kind'] == 'comment']
     stale = [p['name'] for p in all_patches if p['kind'] == 'stale']
@@ -956,9 +1481,9 @@ def api_build(body):
         shutil.copyfile(CLEAN, out_gbk)
         msg = '没有需要编译的补丁，构建结果就是干净基底。'
     else:
-        ok, out = run_patch([(p['name'], p['text']) for p in patches], out_sj)
+        ok, out = run_patch(_order_patch_sources([(p['name'], p['text'], p.get('sig_ord', 0)) for p in patches]), out_sj)
         if not ok:
-            return dict(ok=False, output=out)
+            return dict(ok=False, output=out, diagnostics=parse_diagnostics(out))
         back_ain(out_sj, out_gbk, load_map())
         a = ainstr.load(CLEAN)
         b = ainstr.load(out_gbk)
@@ -969,7 +1494,19 @@ def api_build(body):
             out + '\n' if out else '', len(patches), '、'.join(p['name'] for p in patches),
             ca, cb, cb - ca, '未改动' if same else '发生了变化（异常，请不要部署）')
         if not same:
+            if os.path.exists(out_gbk):
+                os.remove(out_gbk)
             return dict(ok=False, output=msg)
+        gate_ok, gate_rep, _ = aincheck.check_patched_ain(CLEAN, out_gbk)
+        msg += '\n' + gate_rep
+        if not gate_ok:
+            if os.path.exists(out_gbk):
+                os.remove(out_gbk)
+            st = load_state()
+            st.pop('build_sha', None)
+            st.pop('build_digest', None)
+            save_state(st)
+            return dict(ok=False, output=msg.strip())
     st = load_state()
     st['build_sha'] = sha256(out_gbk)
     st['build_time'] = time.strftime('%Y-%m-%d %H:%M:%S')
@@ -1003,7 +1540,7 @@ def api_deploy(body):
     st['deployed_time'] = time.strftime('%Y-%m-%d %H:%M:%S')
     st['deployed_patches'] = st.get('build_patches', [])
     st['deployed_digest'] = st.get('build_digest')
-    st['deployed_hashes'] = {p['name']: hashlib.sha256(p['text'].encode('utf-8')).hexdigest()
+    st['deployed_hashes'] = {p['file']: hashlib.sha256(p['text'].encode('utf-8')).hexdigest()
                              for p in list_patches() if p['kind'] in BUILT_KINDS}
     save_state(st)
     baks = sorted(f for f in os.listdir(BACKUP) if f.endswith('.ain'))
@@ -1025,21 +1562,26 @@ def api_status(busy=False):
     deployed = st.get('deployed_patches', [])
     root_is_clean = st.get('root_sha') == st.get('clean_sha')
     code_patches = [p for p in patches if p['kind'] in BUILT_KINDS]
-    code_names = [p['name'] for p in code_patches]
+    code_files = [p['file'] for p in code_patches]
     dep_hashes = {} if root_is_clean else st.get('deployed_hashes')
     if dep_hashes is not None:
-        cur_hashes = {p['name']: hashlib.sha256(p['text'].encode('utf-8')).hexdigest() for p in code_patches}
-        pending = sorted(n for n in (set(cur_hashes) | set(dep_hashes))
-                         if cur_hashes.get(n) != dep_hashes.get(n))
+        cur_hashes = {p['file']: hashlib.sha256(p['text'].encode('utf-8')).hexdigest() for p in code_patches}
+        # 兼容旧 state.json 以 name 为键的情况
+        norm_dep = {}
+        file_by_name = {p['name']: p['file'] for p in code_patches}
+        for dk, dv in dep_hashes.items():
+            norm_dep[dk if dk.endswith('.jaf') else file_by_name.get(dk, dk)] = dv
+        pending = sorted(k for k in (set(cur_hashes) | set(norm_dep))
+                         if cur_hashes.get(k) != norm_dep.get(k))
     else:
-        pending = sorted(set(code_names) ^ set([] if root_is_clean else deployed))
+        pending = sorted(set(code_files) ^ set([] if root_is_clean else deployed))
     return dict(
         functions=len(INDEX.funcs),
         stubs=sum(1 for f in INDEX.funcs if f['stub']),
         project_time=st.get('project_time'),
         stale=bool(st.get('project_sha')) and st.get('project_sha') != st.get('clean_sha'),
         no_project=not INDEX.funcs,
-        patches=[dict(name=p['name'], file=p['file'], kind=p['kind']) for p in patches],
+        patches=[dict(name=p['name'], file=p['file'], kind=p['kind'], ord=p.get('ord', 0)) for p in patches],
         deployed_patches=[] if root_is_clean else deployed,
         deployed_time=None if root_is_clean else st.get('deployed_time'),
         # 注释补丁不进 AIN，不算“未部署”
@@ -1049,6 +1591,8 @@ def api_status(busy=False):
         busy=busy,
         read_only=READ_ONLY,
         version=INDEX.version,
+        conflicts=[p['name'] for p in patches if p['kind'] == 'conflict'],
+        out_jam_exists=os.path.exists(OUT_JAM),
         # 新函数补丁的列表变了，页面要重新取函数列表（它们排在函数列表末尾）
         new_sig='|'.join(p['file'] + ':' + p['name'] for p in patches if p['kind'] == 'new'),
     )
@@ -1090,22 +1634,35 @@ def api_search(q, mode):
     return dict(results=res, total=len(res))
 
 
-NEW_NOTE = ('新函数补丁：这里的函数是工程里原来没有的，构建时追加到 AIN 末尾。'
+NEW_NOTE = ('新声明补丁：可放新函数、已有函数的新参数重载、自定义 struct/class、enum、delegate、全局变量与常量，构建时安全追加到 AIN 末尾。'
             '「还原」会删除这个补丁文件。')
 
 NEW_TEMPLATE = '''\
-// 新函数补丁：写工程里原来没有的函数（可以写好几个），保存后和其他补丁一起「构建」「部署」。
-// 已有的函数不要写在这里，请在左侧打开它直接修改（可以调用这里的新函数）。
+// 新声明补丁：可写工程里原来没有的函数、重载、自定义结构体/类、枚举、委托、全局变量或常量；
+// 也支持「纯类型/纯全局变量/纯常量」补丁（不必包含函数）。保存后和其他补丁一起「构建」「部署」。
 //
-// 给已有的类加方法：先写一个只含方法声明的 class，再在类外定义方法，例如
-//   class SceneBattle {
-//   public:
-//   	int RMyHook(int id);
+// 1) 新建自定义 struct / class（支持默认成员初始值、定长数组、构造/析构与方法）：
+//   struct RMyBossState {
+//       int phase = 1;
+//       string tag = "ready";
+//       array@int orbs[6];
+//       int Power() { return this.phase * 10 + this.orbs.Numof(); }
 //   };
+//   * 严禁修改游戏已有类（如 Enemy / SceneBattle）的成员变量，以免破坏旧存档；
+//     只给已有类追加新方法时，仅声明方法并在类外定义：
+//   class SceneBattle { public: int RMyHook(int id); };
 //   int SceneBattle::RMyHook(int id) { return 0; }
 //
-// 新的全局变量暂不支持，状态请继续用 tt[] 等现有全局；常量可以写：const int TT_MY_FLAG = 8120;
-// 按钮回调这类“函数指针”写 &RMyFunction。
+// 2) 新建命名枚举与委托（AIN v12 请用 delegate 代替 functype）：
+//   enum RMyPhase { Idle = 0, Enraged = 1 };
+//   delegate int RMyCalc(int a, int b);
+//
+// 3) 末尾追加全局变量 / 常量（支持基础类型、数组、自定义结构体与枚举）：
+//   const int TT_MY_FLAG = 8120;
+//   int g_rMyCounter = 0;
+//   array@int g_rMyTable[16];
+//
+// 4) 已有函数的新参数重载：只要参数类型列表不同，可直接在此新增重载版本。
 
 int RMyFunction(int x)
 {
@@ -1141,8 +1698,9 @@ def api_function(fid):
     patched = os.path.exists(pp)
     source = read_patch(pp)[1] if patched else original
     kind = patch_kind(os.path.basename(pp), source) if patched else None
-    note = {'comment': COMMENT_NOTE, 'stale': STALE_NOTE}.get(kind) or rt_note(f)
-    return dict(id=f['id'], name=f['name'], ord=f['ord'], dup=f['dup'], stub=f['stub'], file=f['file'],
+    note = {'comment': COMMENT_NOTE, 'stale': STALE_NOTE, 'conflict': CONFLICT_NOTE}.get(kind) or rt_note(f)
+    return dict(id=f['id'], name=f['name'], ord=f['ord'], sig_ord=f.get('sig_ord', 0),
+                dup=f['dup'], twin=f.get('twin', False), stub=f['stub'], file=f['file'],
                 line=f['start'] + 1, original=original if patched else None, source=source,
                 patched=patched, kind=kind, rt=f.get('rt'), rt_note=note)
 
@@ -1255,8 +1813,8 @@ def api_save_new(body):
     open(os.path.join(PATCHES, fn), 'w', encoding='utf-8', newline='\n').write(
         HEADER + names[0] + '\n' + NEW_MARK + '\n' + src)
     new = next((e for e in new_entries() if e['file'] == fn), None)
-    out = '已保存新函数补丁 patches\\%s（%d 个函数：%s）\n「构建」「部署」后进入游戏。' % (
-        fn, len(names), '、'.join(names))
+    summary = _new_decl_summary(extract_new_decls(src))
+    out = '已保存新声明补丁 patches\\%s（%s）\n「构建」「部署」后进入游戏。' % (fn, summary)
     return dict(ok=True, patched=True, kind='new', is_new=True, id=new['id'] if new else None,
                 name=names[0], file=fn, output=out)
 
@@ -1274,16 +1832,24 @@ def api_save(body):
     comments_only = not f.get('stub') and code_key(src) == code_key(INDEX.source(f))
     if READ_ONLY and not comments_only:
         return dict(ok=False, output='只读浏览模式下仅允许保存纯注释（不得改动代码逻辑）；如需放弃代码修改请点「还原」。')
+    if not comments_only:
+        if f.get('stub'):
+            return dict(ok=False, output='该函数无法反编译（stub），为防止误覆盖手写汇编，编辑器已禁止直接保存代码补丁。')
+        rt_val = str(f.get('rt') or '')
+        if rt_val.startswith('fail'):
+            return dict(ok=False, output='该函数含有编译器暂不支持的语法（%s），无法安全重编译；仅允许保存纯注释。' % rt_val)
     was_code = os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
+    meta_line = (KIND_MARK + '\n') if comments_only else (BASE_MARK + base_code_hash(f) + '\n')
     open(patch_path(f), 'w', encoding='utf-8', newline='\n').write(
-        HEADER + f['name'] + '\n' + (KIND_MARK + '\n' if comments_only else '') + src)
+        HEADER + f['name'] + '\n' + meta_line + src)
+    KIND_CACHE.clear()
     if comments_only:
         out = '已保存为注释补丁 patches\\%s\n%s' % (os.path.basename(patch_path(f)), COMMENT_NOTE)
         if was_code and f['name'] in load_state().get('deployed_patches', []):
             out += ('\n注意：游戏里现在是这个函数重新编译后的版本；下次「构建」「部署」后会换回原版代码'
                     '（代码逻辑相同，只是不再重新编译）。')
         return dict(ok=True, patched=True, kind='comment', output=out)
-    out = '已保存补丁 patches\\%s' % os.path.basename(patch_path(f))
+    out = '已保存代码补丁 patches\\%s（已记录当前基底指纹，外部 AIN 更新时将自动检测冲突）' % os.path.basename(patch_path(f))
     if f.get('rt') == 'diff':
         out += '\n' + RT_WARN['diff']
     return dict(ok=True, patched=True, kind='code', output=out)
@@ -1307,6 +1873,90 @@ def api_revert(body):
     return dict(ok=True, output='已删除补丁，恢复为原始源码。')
 
 
+def api_writeback(body):
+    if READ_ONLY:
+        return dict(ok=False, output=READ_ONLY_MSG)
+    if game_running():
+        return dict(ok=False, output='游戏正在运行，请先关闭游戏再写回 out.jam。')
+    if not os.path.exists(OUT_JAM):
+        return dict(ok=False, output='未找到 alice-tools-0.10.0\\out.jam。')
+    st = load_state()
+    if sha256(GAME_AIN) != st.get('deployed_sha'):
+        return dict(ok=False, output='当前游戏目录的 Rance10.ain 不是由编辑器最新部署的产物，请先「构建」并「部署到游戏」后再写回 out.jam。')
+    all_patches = list_patches()
+    conflicts = [p['name'] for p in all_patches if p['kind'] == 'conflict']
+    if conflicts:
+        return dict(ok=False, output='存在基底冲突补丁，禁止写回 out.jam：' + '、'.join(conflicts))
+    if st.get('deployed_digest') and st.get('deployed_digest') != patch_digest(all_patches):
+        return dict(ok=False, output='部署之后补丁目录有改动，请先重新「构建」并「部署到游戏」后再写回 out.jam。')
+
+    dry = bool(body.get('dry_run'))
+    require_synced = body.get('require_synced', True)
+    sync_ain = body.get('sync_ain', True)
+    archive_patches = body.get('archive_patches', True)
+    auto_refresh = body.get('auto_refresh', True)
+
+    ok, rep, stats = writeback_outjam.run_writeback(
+        ALICE, CLEAN, GAME_AIN, OUT_JAM, BACKUP,
+        dry_run=dry, require_synced=require_synced, sync_deployed_ain=sync_ain,
+    )
+    if not ok or dry:
+        return dict(ok=ok, output=rep, stats=stats)
+
+    # 闭环收尾：归档已合入的代码/新函数补丁（保留注释补丁），同步干净基底与状态，并刷新工程
+    tail_lines = []
+    archived = []
+    if archive_patches:
+        to_archive = [p for p in all_patches if p['kind'] in BUILT_KINDS]
+        if to_archive:
+            arch_dir = os.path.join(BACKUP, 'written-back-' + time.strftime('%Y%m%d-%H%M%S'))
+            os.makedirs(arch_dir, exist_ok=True)
+            for p in to_archive:
+                src_p = os.path.join(PATCHES, p['file'])
+                if os.path.exists(src_p):
+                    shutil.move(src_p, os.path.join(arch_dir, p['file']))
+                    archived.append(p['file'])
+            stats['archived_dir'] = os.path.basename(arch_dir)
+            stats['archived_patches'] = archived
+            tail_lines.append('已归档并清理 %d 个已写回补丁至 backup\\%s：%s' % (
+                len(archived), os.path.basename(arch_dir), '、'.join(archived)))
+
+    # 同步 work\clean.ain 与 state.json（以最新同步的 Rance10.ain 为新干净基底）
+    new_root_sha = sha256(GAME_AIN)
+    shutil.copyfile(GAME_AIN, CLEAN)
+    st = load_state()
+    st['clean_sha'] = new_root_sha
+    st['root_sha'] = new_root_sha
+    for k in ('deployed_sha', 'deployed_time', 'deployed_patches', 'deployed_digest',
+              'deployed_hashes', 'build_sha', 'build_time', 'build_patches', 'build_digest',
+              'base_sj_of'):
+        st.pop(k, None)
+    save_state(st)
+    KIND_CACHE.clear()
+    with INDEX.jam_lock:
+        INDEX.jam = None
+        INDEX.jam_mtime = None
+    stats['clean_sha'] = new_root_sha
+    tail_lines.append('已更新干净基底 clean.ain（SHA256 %s）。' % new_root_sha[:16])
+
+    if auto_refresh:
+        rlogs = []
+        try:
+            refresh_project(st, rlogs.append)
+            INDEX.load()
+            stats['refreshed'] = True
+            stats['functions'] = len(INDEX.funcs)
+            tail_lines.append('工程已自动刷新（%d 个函数）：\n  ' % len(INDEX.funcs) + '\n  '.join(rlogs))
+        except Exception as e:
+            stats['refreshed'] = False
+            tail_lines.append('注意：写回与基底同步均已成功，但自动刷新工程失败，请手动点「刷新工程」：%s' % e)
+    else:
+        stats['refreshed'] = False
+        tail_lines.append('提示：已跳过自动刷新，建议点右上角「刷新工程」更新反编译视图。')
+
+    return dict(ok=True, output=rep + '\n' + '\n'.join(tail_lines), stats=stats)
+
+
 def api_refresh(body):
     st = load_state()
     sync_clean(st)
@@ -1314,6 +1964,64 @@ def api_refresh(body):
     refresh_project(st, msgs.append)
     INDEX.load()
     return dict(ok=True, output='\n'.join(msgs) + '\n工程已刷新：%d 个函数。' % len(INDEX.funcs))
+
+
+# ----------------------------------------------------------------- IDE 智能接口（只读，不抢构建锁）
+
+def _new_patch_list_safe():
+    try:
+        return [p for p in list_patches() if p['kind'] == 'new']
+    except Exception:
+        return []
+
+
+def api_ide_complete(body):
+    sym = ensure_symbols()
+    return sym.complete(
+        body.get('source', ''), int(body.get('line', 0)), int(body.get('ch', 0)),
+        body.get('func_name', ''), new_patches=_new_patch_list_safe(),
+    )
+
+
+def api_ide_hover(body):
+    sym = ensure_symbols()
+    return sym.hover(
+        body.get('source', ''), int(body.get('line', 0)), int(body.get('ch', 0)),
+        body.get('func_name', ''), new_patches=_new_patch_list_safe(),
+    )
+
+
+def api_ide_definition(body):
+    sym = ensure_symbols()
+    return sym.definition(
+        body.get('source', ''), int(body.get('line', 0)), int(body.get('ch', 0)),
+        body.get('func_name', ''), new_patches=_new_patch_list_safe(),
+    )
+
+
+def api_ide_signature(body):
+    sym = ensure_symbols()
+    return sym.signature(
+        body.get('source', ''), int(body.get('line', 0)), int(body.get('ch', 0)),
+        body.get('func_name', ''), new_patches=_new_patch_list_safe(),
+    )
+
+
+def api_ide_symbol(name):
+    sym = ensure_symbols()
+    return sym.symbol_detail(name)
+
+
+def api_ide_symbols():
+    sym = ensure_symbols()
+    return dict(
+        symbols=sym.quick_symbols(),
+        stats=dict(
+            classes=len(sym.classes), enums=len(sym.enums),
+            delegates=len(sym.delegates), globals=len(sym.globals),
+            hlls=len(sym.hlls), build_ms=sym.build_ms,
+        ),
+    )
 
 
 # ----------------------------------------------------------------- HTTP
@@ -1390,6 +2098,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(api_index())
             elif u.path == '/api/find':
                 self.send_json(api_find(q.get('q', [''])[0]))
+            elif u.path == '/api/ide/symbol':
+                self.send_json(api_ide_symbol(q.get('name', [''])[0]))
+            elif u.path == '/api/ide/symbols':
+                self.send_json(api_ide_symbols())
             else:
                 self.send_json(dict(error='not found'), 404)
         except Exception as e:
@@ -1403,8 +2115,20 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         try:
             body = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
-            handlers = {'/api/check': api_check, '/api/build': api_build, '/api/deploy': api_deploy,
-                        '/api/save': api_save, '/api/revert': api_revert, '/api/refresh': api_refresh}
+            # 只读 IDE 智能接口不阻塞构建锁，保证补全/悬停/跳转毫秒级响应
+            ide_handlers = {
+                '/api/ide/complete': api_ide_complete,
+                '/api/ide/hover': api_ide_hover,
+                '/api/ide/definition': api_ide_definition,
+                '/api/ide/signature': api_ide_signature,
+            }
+            ih = ide_handlers.get(u.path)
+            if ih:
+                return self.send_json(ih(body))
+            handlers = {'/api/check': api_check, '/api/check_all': api_check_all,
+                        '/api/build': api_build, '/api/deploy': api_deploy,
+                        '/api/save': api_save, '/api/revert': api_revert, '/api/refresh': api_refresh,
+                        '/api/writeback': api_writeback}
             h = handlers.get(u.path)
             if not h:
                 return self.send_json(dict(error='not found'), 404)
@@ -1422,6 +2146,7 @@ def main():
     def warm():
         try:
             INDEX.load()
+            ensure_symbols()
             INDEX.load_lower()
             if os.path.exists(OUT_JAM):
                 INDEX.load_jam()

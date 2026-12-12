@@ -157,11 +157,7 @@ let enum_values (e : enumdecl) =
 let register_enum ctx decl (e : enumdecl) =
   match e.name with
   | Some name when ctx.version >= 1100 -> (
-      let enum_index =
-        match Ain.get_enum ctx.ain name with
-        | Some i -> i
-        | None -> Hashtbl.length ctx.enums
-      in
+      let enum_index = number_of_name ctx.enum_numbers name in
       let data = { enum_name = name; enum_index; values = enum_values e } in
       match Hashtbl.add ctx.enums ~key:name ~data with
       | `Duplicate ->

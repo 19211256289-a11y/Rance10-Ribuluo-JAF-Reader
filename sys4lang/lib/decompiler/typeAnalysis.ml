@@ -153,6 +153,43 @@ let method_owner (f : Ain.Function.t) =
   | Some name -> Option.map (Hashtbl.find Ain.ain.struct_by_name name) ~f:(fun s -> s.id)
   | None -> None
 
+(* True if another non-lambda function has the same name and arity with
+   different parameter types (ignoring const/non-const duplicates). Cached per
+   loaded Ain.ain.func array. *)
+let func_overloaded =
+  let cache_arr : Ain.Function.t array ref = ref [||] in
+  let cache_set : (string * int) Hash_set.t ref =
+    ref (Hash_set.Poly.create ())
+  in
+  fun (func : Ain.Function.t) ->
+    if not (phys_equal !cache_arr Ain.ain.func) then (
+      cache_arr := Ain.ain.func;
+      let groups : (string * int, ain_type list list) Hashtbl.t =
+        Hashtbl.Poly.create ()
+      in
+      let non_void_types f =
+        List.filter (Ain.Function.arg_types f) ~f:(function
+          | Void -> false
+          | _ -> true)
+      in
+      Array.iter Ain.ain.func ~f:(fun (f : Ain.Function.t) ->
+          if not (String.is_substring f.name ~substring:"<lambda : ") then (
+            let ts = non_void_types f in
+            let key = (f.name, List.length ts) in
+            let prev = Hashtbl.find groups key |> Option.value ~default:[] in
+            if not (List.exists prev ~f:(fun p -> Poly.(p = ts))) then
+              Hashtbl.set groups ~key ~data:(ts :: prev)));
+      let set = Hash_set.Poly.create () in
+      Hashtbl.iteri groups ~f:(fun ~key ~data ->
+          if List.length data > 1 then Hash_set.add set key);
+      cache_set := set);
+    let nr =
+      List.count (Ain.Function.arg_types func) ~f:(function
+        | Void -> false
+        | _ -> true)
+    in
+    Hash_set.mem !cache_set (func.name, nr)
+
 class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
   object (self)
     method analyze_lvalue =
@@ -382,9 +419,12 @@ class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
           match et with
           | Int | LongInt when Ain.ain.vers >= 11 -> (InterfaceCast (struc, e'), Ref (Struct struc))
           | _ -> (InterfaceCast (struc, e'), IFace struc))
+      | EnumCast (eno, e) ->
+          let e', _ = self#analyze_expr Any e in
+          (EnumCast (eno, e'), Enum eno)
 
     method private analyze_call callable args =
-      let analyze_args ?(keep_ftoi = false) arg_types =
+      let analyze_args ?(keep_ftoi = false) ?(overload_cast = false) arg_types =
         let arg_types =
           List.filter arg_types ~f:(function
             | (Void : ain_type) -> false
@@ -408,6 +448,22 @@ class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
                 (* and an int for an object: `T(n)` is the object with the
                    handle n *)
                 InterfaceCast (n, arg')
+            (* Disambiguate enum/int and cross-enum overloads (e.g.
+               PlayerCardFlipView::GetNextStyle, FormationView::Flip,
+               NewMarkFlagGlobal::SetCheck). *)
+            | Int, t', _
+              when overload_cast && Ain.ain.vers >= 11
+                   && (match auto_deref t' with
+                      | Enum _ | Enum2 _ -> true
+                      | _ -> false) ->
+                UnaryOp (FTOI, arg')
+            | (Enum eno | Enum2 eno), t', _
+              when overload_cast && Ain.ain.vers >= 11
+                   && (match auto_deref t' with
+                      | Enum eno' | Enum2 eno' -> eno <> eno'
+                      | Int | LongInt | Bool -> true
+                      | _ -> false) ->
+                EnumCast (eno, arg')
             (* the conversion of a float argument selects the int version of
                an overloaded library function (CAS3DLineInstance::GetLeapColor:
                `Math.Min(255, int(x * r))`); without it sys4c takes the float
@@ -426,7 +482,10 @@ class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
       in
       match callable with
       | Function func as expr ->
-          let args = analyze_args (Ain.Function.arg_types func) in
+          let args =
+            analyze_args ~overload_cast:(func_overloaded func)
+              (Ain.Function.arg_types func)
+          in
           (Call (expr, args), func.return_type)
       | FuncPtr (ft, expr) -> (
           match self#analyze_expr Any expr with
@@ -461,7 +520,10 @@ class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
                 InterfaceCast (s, UnaryOp (FTOI, expr'))
             | _ -> expr'
           in
-          let args = analyze_args (Ain.Function.arg_types func) in
+          let args =
+            analyze_args ~overload_cast:(func_overloaded func)
+              (Ain.Function.arg_types func)
+          in
           (Call (Method (expr', func), args), func.return_type)
       | HllFunc ("Array", func) as expr -> (
           (* Resolve hll_param using the type of the first argument, because
@@ -473,8 +535,13 @@ class analyzer (func : Ain.Function.t) (struc : Ain.Struct.t option) =
                   (Ain.HLL.arg_types func
                   |> List.map ~f:(Type.replace_hll_param elem_ty))
               in
-              ( Call (expr, args),
-                Type.replace_hll_param elem_ty func.return_type )
+              let ret_ty =
+                match func.return_type with
+                | Array Any -> Type.Array elem_ty
+                | Ref (Array Any) -> Type.Ref (Type.Array elem_ty)
+                | t -> Type.replace_hll_param elem_ty t
+              in
+              (Call (expr, args), ret_ty)
           | _, t ->
               Printf.failwithf "Array expected, got %s" (show_ain_type t) ())
       | HllFunc (lib_name, func) as expr ->

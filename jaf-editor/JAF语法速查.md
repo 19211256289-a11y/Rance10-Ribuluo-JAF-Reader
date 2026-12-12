@@ -44,7 +44,7 @@ const int TT_MY_FLAG = 8120;     // 常量（补丁里可以新增）
 tt[TT_MY_FLAG] = 1;              // MOD 的状态都存在 tt[] / ttx[] 里
 ```
 
-补丁暂时**不能新增全局变量**，状态继续用 `tt[]`、`ttx[]`（注意避开原版及已有 MOD 占用的下标）。
+补丁**已支持在末尾安全追加新全局变量**（支持 `int`/`float`/`bool`/`string`/`array`/自定义结构体与枚举，如 `int g_rCounter = 0; array@int g_rTable[16];`），也继续兼容 `tt[]`、`ttx[]`。
 
 ## 运算符
 
@@ -141,11 +141,11 @@ public:
 
 int SceneBattle::RMyHook(int id)
 {
-	return this.RKaraAct(id);
+	return id + 1;
 }
 ```
 
-给已有的类加成员变量暂不支持。
+也支持在「新建补丁」里直接新建自定义 `struct` / `class`（支持默认成员初始值、定长数组、构造/析构函数与方法）、命名 `enum` 与 `delegate`，以及给已有函数新增不同参数列表的重载；为保护旧存档，给游戏**已有**类加成员变量依然禁止。
 
 ## lambda 和委托
 

@@ -128,11 +128,19 @@ def _file_num(filename):
     return int(m.group(1)) if m else None
 
 
-def classify_function(f, is_new=False):
+def classify_function(f, is_new=False, overrides=None):
     """
     将单个函数条目 f 分类到 ZONES 中的某个 zone id。
-    f 至少包含 name、file，可选 func_no。
+    f 至少包含 name、file，可选 func_no、identity_key。
+    若 overrides 字典中包含该函数的 identity_key，则优先采用人工持久化的分区归属
+    （避免新增剧情写回 out.jam 进入 remaining.jaf / FUNC >= 37698 后被误归为 mod）。
     """
+    if overrides:
+        ikey = f.get('identity_key') or func_identity_key(f)
+        ov = overrides.get(ikey)
+        ov_zone = ov.get('zone') if isinstance(ov, dict) else ov
+        if ov_zone in ZONE_BY_ID:
+            return ov_zone
     if is_new:
         return 'mod'
     name = f.get('name', '') or ''
@@ -214,7 +222,44 @@ def func_identity_key(f):
     return hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]
 
 
-# ----------------------------------------------------------------- 重构与行为验证台账
+# ----------------------------------------------------------------- 验证等级常量与台账
+
+FULL_VERIFIED_STATUSES = frozenset({'roundtrip_verified', 'patch_verified', 'scene_verified'})
+ALL_RECORD_STATUSES = frozenset({
+    'roundtrip_verified',  # 原样重编通过（A/B 对照）
+    'patch_verified',      # 候选补丁通过（A/C 对照）
+    'scene_verified',      # 场景通过（完整实机场景）
+    'partial_verified',    # 局部分支通过（严禁计入整函数通过）
+    'in_progress',         # 重构/验证进行中
+})
+STATUS_LABELS = {
+    'roundtrip_verified': '原样重编通过',
+    'patch_verified':     '候选补丁通过',
+    'scene_verified':     '场景通过',
+    'partial_verified':   '局部分支通过',
+    'in_progress':        '重构/验证进行中',
+    'recheck':            '已失效·需复验',
+}
+STATUS_VCODE = {
+    'roundtrip_verified': 'v',
+    'patch_verified':     'v',
+    'scene_verified':     'v',
+    'partial_verified':   'l',
+    'in_progress':        'p',
+    'recheck':            'r',
+}
+
+
+def normalize_verify_status(st):
+    """向后兼容旧版 'verified' -> 'roundtrip_verified'。"""
+    if st == 'verified':
+        return 'roundtrip_verified'
+    return st or ''
+
+
+def is_full_verified(st):
+    return normalize_verify_status(st) in FULL_VERIFIED_STATUSES
+
 
 def _atomic_write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -231,8 +276,49 @@ def _atomic_write_json(path, data):
             os.remove(tmp.name)
 
 
+class ZoneOverrides:
+    """按 24 位稳定身份键持久化人工分区归属（防止新增剧情等写回后归区漂移）。"""
+
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        try:
+            with open(self.path, 'r', encoding='utf-8') as fh:
+                d = json.load(fh)
+            if isinstance(d, dict) and isinstance(d.get('overrides'), dict):
+                return d
+        except Exception:
+            pass
+        return dict(version=1, overrides={})
+
+    def get_map(self):
+        return self.load()['overrides']
+
+    def set_override(self, f, zone_id):
+        key = f.get('identity_key') or func_identity_key(f)
+        d = self.load()
+        if not zone_id or zone_id == 'auto':
+            d['overrides'].pop(key, None)
+        else:
+            if zone_id not in ZONE_BY_ID:
+                raise ValueError('未知分区：%s' % zone_id)
+            d['overrides'][key] = dict(
+                zone=zone_id,
+                func_no=f.get('func_no'),
+                name=f['name'],
+                sig=f.get('sig', ''),
+                updated_at=time.strftime('%Y-%m-%d %H:%M:%S'),
+            )
+        d['version'] = 1
+        d['updated_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+        _atomic_write_json(self.path, d)
+        return d['overrides'].get(key)
+
+
 class VerificationLedger:
-    """记录已完成重构及行为验证的函数清单，源码变动时自动标为 recheck。"""
+    """分级记录已完成重构及行为验证的函数清单；自身源码、依赖函数、EX 数据或编译器变化时自动标为 recheck。
+    严禁把 partial_verified（局部分支通过）混入整函数已验统计。"""
 
     def __init__(self, path):
         self.path = path
@@ -245,35 +331,92 @@ class VerificationLedger:
                 return d
         except Exception:
             pass
-        return dict(version=1, records={})
+        return dict(version=2, records={})
 
     def save(self, data):
-        data['version'] = 1
+        data['version'] = 2
         data['updated_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
         _atomic_write_json(self.path, data)
 
-    def get_status(self, key, current_code_hash, data=None):
+    def get_status_detail(self, key, current_code_hash, data=None, env_ctx=None, dep_hash_resolver=None):
         """
-        返回 (effective_status, record_dict_or_None)
-        effective_status: '' | 'verified' | 'in_progress' | 'recheck'
+        返回 (effective_status, record_dict_or_None, recheck_reasons)
+        effective_status: '' | 'roundtrip_verified' | 'patch_verified' | 'scene_verified'
+                          | 'partial_verified' | 'in_progress' | 'recheck'
         """
         d = data if data is not None else self.load()
         rec = d['records'].get(key)
         if not rec:
-            return '', None
-        st = rec.get('status') or 'verified'
-        if st == 'verified' and current_code_hash and rec.get('code_hash') and rec['code_hash'] != current_code_hash:
-            return 'recheck', rec
+            return '', None, []
+        st = normalize_verify_status(rec.get('status') or 'roundtrip_verified')
+        reasons = []
+        if st in (FULL_VERIFIED_STATUSES | {'partial_verified'}):
+            if current_code_hash and rec.get('code_hash') and rec['code_hash'] != current_code_hash:
+                reasons.append('自身源码已变')
+            if env_ctx:
+                cur_comp = env_ctx.get('compiler_sha') or ''
+                if rec.get('base_sha') and 'base_sha' in env_ctx and not env_ctx['base_sha']:
+                    reasons.append('基底 AIN 不可用')
+                if rec.get('compiler_sha') and not cur_comp:
+                    reasons.append('编译器缺失或不可读')
+                elif cur_comp and rec.get('compiler_sha') and rec['compiler_sha'] != cur_comp:
+                    reasons.append('编译器 (sys4c/sys4dc) 已变')
+                cur_ex = env_ctx.get('ex_sha') or ''
+                if rec.get('ex_sha') and not cur_ex:
+                    reasons.append('EX 数据缺失或不可读')
+                elif cur_ex and rec.get('ex_sha') and rec['ex_sha'] != cur_ex:
+                    reasons.append('EX 数据 (Rance10EX.ex) 已变')
+            dep_hashes = rec.get('dep_hashes')
+            if dep_hash_resolver is not None and isinstance(dep_hashes, dict) and dep_hashes:
+                for dep_key, dep_info in dep_hashes.items():
+                    if isinstance(dep_info, dict):
+                        exp_hash = dep_info.get('code_hash') or ''
+                        dname = dep_info.get('name') or dep_key
+                        dfno = dep_info.get('func_no')
+                        dlabel = ('%s (FUNC %s)' % (dname, dfno)) if dfno is not None else dname
+                    else:
+                        exp_hash = str(dep_info or '')
+                        dlabel = dep_key
+                    cur_dep = dep_hash_resolver(dep_key)
+                    if cur_dep is None:
+                        reasons.append('依赖函数已移除: ' + dlabel)
+                    elif exp_hash and cur_dep != exp_hash:
+                        reasons.append('依赖函数已变: ' + dlabel)
+            if reasons:
+                return 'recheck', rec, reasons
+        return st, rec, []
+
+    def get_status(self, key, current_code_hash, data=None, env_ctx=None, dep_hash_resolver=None):
+        st, rec, _ = self.get_status_detail(
+            key, current_code_hash, data=data, env_ctx=env_ctx, dep_hash_resolver=dep_hash_resolver
+        )
         return st, rec
 
-    def set_record(self, f, status, note, current_code_hash, base_sha=''):
+    def annotate(self, f, note):
+        # 不重新背书当前指纹，不删除显式依赖和用例版本。
+        data = self.load()
+        rec = data['records'].get(func_identity_key(f))
+        if rec is not None:
+            rec['note'] = str(note or '').strip()[:1200]
+            rec['zone'] = f['zone']
+            rec['edited_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+            self.save(data)
+        return rec
+
+    def set_record(self, f, status, note, current_code_hash, base_sha='', evidence_path='',
+                   ex_sha='', case_version='', compiler_sha='', dep_hashes=None, evidence_sha='', explicit_deps=None):
         key = func_identity_key(f)
         d = self.load()
-        if not status or status == 'none':
+        norm_st = normalize_verify_status(status)
+        if norm_st and norm_st!='none' and norm_st not in ALL_RECORD_STATUSES:
+            raise ValueError('无效的验证状态')
+        if key in d['records']:
+            d.setdefault('history',{}).setdefault(key,[]).append(d['records'][key])
+        if not norm_st or norm_st == 'none':
             d['records'].pop(key, None)
             self.save(d)
             return None
-        if status not in ('verified', 'in_progress'):
+        if norm_st not in ALL_RECORD_STATUSES:
             raise ValueError('无效的验证状态：%s' % status)
         rec = dict(
             key=key,
@@ -281,10 +424,16 @@ class VerificationLedger:
             name=f['name'],
             sig=f.get('sig', ''),
             zone=f.get('zone', classify_function(f)),
-            status=status,
+            status=norm_st,
             code_hash=current_code_hash,
-            note=(note or '').strip()[:1000],
+            note=(note or '').strip()[:1200],
+            evidence_path=(evidence_path or '').strip(), evidence_sha=evidence_sha,
+            explicit_deps=explicit_deps or [],
             base_sha=base_sha or '',
+            ex_sha=ex_sha or '',
+            compiler_sha=compiler_sha or '',
+            dep_hashes=dep_hashes if isinstance(dep_hashes, dict) else {},
+            case_version=(case_version or '').strip()[:80],
             updated_at=time.strftime('%Y-%m-%d %H:%M:%S'),
         )
         d['records'][key] = rec

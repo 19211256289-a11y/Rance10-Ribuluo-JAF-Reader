@@ -34,6 +34,9 @@ BACKUP = os.path.join(ED, 'backup')
 VENDOR = os.path.join(ED, 'vendor')
 VERIFIED = os.path.join(ED, 'verified.json')
 LEDGER = workspace_zones.VerificationLedger(VERIFIED)
+ZONE_OVERRIDES_FILE = os.path.join(ED, 'zone_overrides.json')
+ZONE_OVERRIDES = workspace_zones.ZoneOverrides(ZONE_OVERRIDES_FILE)
+GAME_EX = os.path.join(ROOT, 'Rance10EX.ex')
 GAME_AIN = os.path.join(ROOT, 'Rance10.ain')
 ALICE_DIR = os.path.join(ROOT, 'alice-tools-0.10.0')
 ALICE = os.path.join(ALICE_DIR, 'alice.exe')
@@ -63,12 +66,50 @@ READ_ONLY_MSG = ('当前为只读浏览模式（路线 A），已禁用构建、
 
 # ----------------------------------------------------------------- 小工具
 
+_SHA_CACHE = {}
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''):
             h.update(chunk)
     return h.hexdigest()
+
+
+def sha256_cached(path):
+    if not path or not os.path.isfile(path):
+        return ''
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+    except OSError:
+        return ''
+    ent = _SHA_CACHE.get(path)
+    if ent and ent[0] == sig:
+        return ent[1]
+    try:
+        h = sha256(path)
+    except OSError:
+        return ''
+    _SHA_CACHE[path] = (sig, h)
+    return h
+
+
+def current_compiler_sha():
+    """组合 sys4c.exe 与 sys4dc.exe 哈希，任一编译器变更都会触发台账自动复验。"""
+    s4c = sha256_cached(SYS4C)
+    s4dc = sha256_cached(SYS4DC)
+    if not s4c or not s4dc:
+        return ''
+    return 'sys4c:%s+sys4dc:%s' % (s4c[:16], s4dc[:16])
+
+
+def current_verify_env():
+    return dict(
+        ex_sha=sha256_cached(GAME_EX), base_sha=sha256_cached(CLEAN),
+        compiler_sha=current_compiler_sha(),
+    )
 
 
 def load_state():
@@ -401,6 +442,9 @@ class Index:
             self.files = {}        # relpath -> list of lines（中文）
             self.lower = None      # relpath -> 全文小写（代码搜索用）
             self.by_file = None    # relpath -> [f, ...]
+            self.by_ikey = {}      # identity_key -> f
+            self.by_func_no = {}   # func_no -> f
+            self.by_name = {}      # name -> [f, ...]
             self.version = time.time()
             SYMBOLS.invalidate()
 
@@ -463,14 +507,22 @@ class Index:
         # 'diff'=不一致，'fail: ...'=含编译器暂不支持的写法
         rt = load_roundtrip()
         ids = rt['func_ids'] if rt and len(rt['func_ids']) == len(funcs) else None
+        ov_map = ZONE_OVERRIDES.get_map()
         for f in funcs:
             num = ids[f['id']] if ids and not f['stub'] else None
             f['func_no'] = num
             f['rt'] = rt['by_func'].get(str(num), 'ok') if num is not None else None
-            f['zone'] = workspace_zones.classify_function(f)
             f['identity_key'] = workspace_zones.func_identity_key(f)
+            f['zone'] = workspace_zones.classify_function(f, overrides=ov_map)
+            f['zone_overridden'] = f['identity_key'] in ov_map
         self.files = files
         self.funcs = funcs
+        self.by_ikey = {f['identity_key']: f for f in funcs}
+        self.by_func_no = {f['func_no']: f for f in funcs if f.get('func_no') is not None}
+        by_name = {}
+        for f in funcs:
+            by_name.setdefault(f['name'], []).append(f)
+        self.by_name = by_name
         self.version = time.time()
 
     def source(self, f):
@@ -785,24 +837,28 @@ def patch_display(rel):
     return 'patches\\' + str(rel).replace('/', '\\')
 
 
+def patch_locations(f):
+    """分区只决定新文件的位置。读取旧文件时同时查两个目录和两种命名。"""
+    primary = os.path.join(STORY_PATCHES if f.get('zone')=='story' else PATCHES, slug(f)+'.jaf')
+    found, conflicts = [], []
+    for directory in (PATCHES, STORY_PATCHES):
+        for stem in (slug(f), legacy_slug(f)):
+            path = os.path.join(directory,stem+'.jaf')
+            if not os.path.isfile(path):
+                continue
+            owner = patch_target(patch_relpath(path))
+            if owner is f:
+                found.append(path)
+            elif owner is None or stem == slug(f):
+                conflicts.append(path)
+    if len(found)>1 or conflicts:
+        files='、'.join(patch_display(patch_relpath(p)) for p in found+conflicts)
+        return primary, '补丁文件归属冲突，请核对：'+files
+    return (found[0] if found else primary), None
+
+
 def patch_path(f):
-    fn = slug(f) + '.jaf'
-    is_story = f.get('zone') == 'story'
-    primary = os.path.join(STORY_PATCHES if is_story else PATCHES, fn)
-    if os.path.isfile(primary):
-        return primary
-    # 兼容检查：如果另一处目录或旧命名已有属于该函数的补丁文件，优先沿用
-    cands = []
-    if is_story:
-        cands.append(fn)
-    cands.append(legacy_slug(f) + '.jaf')
-    if is_story:
-        cands.append('story/' + legacy_slug(f) + '.jaf')
-    for rel in cands:
-        existing = patch_abspath(rel)
-        if os.path.isfile(existing) and patch_target(rel) is f:
-            return existing
-    return primary
+    return patch_locations(f)[0]
 
 
 HEADER = '// jaf-editor: '
@@ -1489,18 +1545,28 @@ def find_func(name, ordinal=0):
 
 # ----------------------------------------------------------------- 编译
 
-def run_patch(sources, out_path):
+def run_patch(sources, out_path, *, base_sj=None, pje=None, isolated=False):
     """sources: [(显示名, 源码文本)] 或 [(显示名, 源码文本, sig_ord)]。返回 (ok, 输出文本)。"""
     st = load_state()
     fwd = load_map()
     problem = project_problem(st)
     if problem:
         return False, problem
-    ensure_base_sj(st, fwd)
-    pdir = os.path.join(WORK, 'patch_sj')
-    shutil.rmtree(pdir, ignore_errors=True)
-    os.makedirs(pdir)
-    cmd = [SYS4C, 'patch', PJE, '--keep-crc', '--base-ain', BASE_SJ, '-o', out_path]
+    # 每次编译使用私有目录。探针即使缺少缓存也只在自己的目录生成临时基底。
+    with tempfile.TemporaryDirectory(prefix='jaf_', dir=os.path.dirname(os.path.abspath(out_path))) as pdir:
+        if base_sj is None:
+            if isolated and (st.get('base_sj_of') != st['clean_sha'] or not os.path.isfile(BASE_SJ)):
+                base_sj = os.path.join(pdir, 'base.sj.ain')
+                remap_ain(CLEAN, base_sj, fwd)
+            else:
+                if not isolated:
+                    ensure_base_sj(st, fwd)
+                base_sj = BASE_SJ
+        cmd = [SYS4C, 'patch', pje or PJE, '--keep-crc', '--base-ain', base_sj, '-o', out_path]
+        return _compile_patch(sources, out_path, fwd, pdir, cmd)
+
+
+def _compile_patch(sources, out_path, fwd, pdir, cmd):
     names = {}
     for k, item in enumerate(sources):
         if len(item) == 3:
@@ -1516,8 +1582,8 @@ def run_patch(sources, out_path):
             cmd += ['--source-ordinal', '%s=%d' % (fn, sig_ord)]
     if os.path.exists(out_path):
         os.remove(out_path)
-    code, out = run(cmd, cwd=WORK)
-    out = from_sj(out, load_map())
+    code, out = run(cmd, cwd=pdir)
+    out = from_sj(out, fwd)
     # 把临时文件路径换成函数名
     def repl(m):
         return '【%s】' % names.get(m.group(1), m.group(1))
@@ -1776,6 +1842,81 @@ def api_deploy(body):
 
 def current_func_code_hash(f, patch_text=None):
     """计算函数当前生效代码（若有活动代码补丁则取补丁，否则取基底源码）的规范代码指纹。"""
+    pp, conflict = patch_locations(f)
+    if conflict or (os.path.isfile(pp) and patch_kind(patch_relpath(pp),read_patch(pp)[1]) == 'conflict'):
+        return 'conflict' 
+    if patch_text is not None:
+        txt = patch_text
+    else:
+        if os.path.isfile(pp) and not patch_marked_comments(pp) and patch_target(patch_relpath(pp)) is f:
+            txt = read_patch(pp)[1]
+        else:
+            txt = INDEX.source(f)
+    return hashlib.sha256(code_key(txt).encode('utf-8')).hexdigest()[:16]
+
+
+_JAF_CALL_KEYWORDS = frozenset({
+    'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'return',
+    'break', 'continue', 'goto', 'sizeof', 'new', 'assert', 'ref', 'const',
+    'int', 'float', 'string', 'bool', 'lint', 'void', 'array', 'struct', 'class',
+    'enum', 'delegate', 'functype', 'true', 'false', 'NULL', 'this', 'super',
+})
+_JAF_STRIP_RE = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+_JAF_QUAL_CALL_RE = re.compile(r'([A-Za-z_\u0080-\uffff]\w*(?:::[A-Za-z_\u0080-\uffff]\w*)+)\s*\(')
+_JAF_BARE_CALL_RE = re.compile(r'(?<![A-Za-z0-9_\u0080-\uffff.:])([A-Za-z_\u0080-\uffff]\w*)\s*\(')
+_JAF_THIS_MEM_RE = re.compile(r'\bthis\.([A-Za-z_\u0080-\uffff]\w*)\b')
+
+
+def _strip_jaf_comments_and_strings(txt):
+    return _JAF_STRIP_RE.sub(' ', txt)
+
+
+def _bytecode_calls(f, body):
+    """从当前 v12 基底取静态调用。方法号在参数前的 PUSH 中，不能把参数个数当作 FUNC。"""
+    fno = f.get('func_no')
+    if fno is None or not os.path.isfile(CLEAN):
+        return set()
+    sig = sha256_cached(CLEAN)
+    if getattr(INDEX, '_code_sig', None) != sig:
+        raw = ainstr.load(CLEAN)
+        sec = aincheck._parse_sections(raw)
+        start = sec['code_start']
+        INDEX._code_info = (memoryview(raw)[start:start+sec['code_len']],
+                            {n:addr for n,addr,_ in sec['funcs']},sec['vers'])
+        INDEX._code_sig = sig
+    code, addresses, version = INDEX._code_info
+    pc = addresses.get(fno,0)
+    if version != 12 or not 6<=pc<len(code) or struct.unpack_from('<Hi',code,pc-6)!=(97,fno):
+        return set()
+    calls, pending = set(), set()
+    words=set(re.findall(r'\w+',body))
+    while pc+2 <= len(code):
+        op, = struct.unpack_from('<H',code,pc)
+        desc = aincheck.OPCODES_V12.get(op)
+        if not desc or desc[0] in ('FUNC','ENDFUNC','EOF'):
+            break
+        name,argc=desc
+        if pc+2+4*argc>len(code):
+            break
+        arg=struct.unpack_from('<i',code,pc+2)[0] if argc else None
+        if name=='CALLFUNC':
+            calls.add(arg)
+        elif name=='PUSH':
+            target=INDEX.by_func_no.get(arg)
+            if target and '::' in target['name']:
+                bits=target['name'].split('::')
+                member=bits[-2] if bits[-1] in ('get','set','add','remove') else bits[-1]
+                if member in words:
+                    pending.add(arg)
+        elif name in ('CALLMETHOD','DG_NEW_FROM_METHOD'):
+            calls.update(pending)
+            pending.clear()
+        pc += 2+4*argc
+    return calls
+
+
+def extract_direct_dep_funcs(f, patch_text=None):
+    """提取函数体内直接调用到的基底函数（用于依赖联动复验，去重且排除自身）。"""
     if patch_text is not None:
         txt = patch_text
     else:
@@ -1784,11 +1925,127 @@ def current_func_code_hash(f, patch_text=None):
             txt = read_patch(pp)[1]
         else:
             txt = INDEX.source(f)
-    return hashlib.sha256(code_key(txt).encode('utf-8')).hexdigest()[:16]
+    brace = txt.find('{')
+    if brace < 0:
+        return []
+    body = _strip_jaf_comments_and_strings(txt[brace + 1:])
+    self_key = f['identity_key']
+    cls = f['name'].split('::', 1)[0] if '::' in f['name'] else ''
+    found = {}
+
+    def _add_unique(name, allow_twin=False):
+        cands = INDEX.by_name.get(name)
+        if not cands:
+            return False
+        if len(cands) == 1:
+            targets = cands
+        elif allow_twin and len(cands) == 2 and all(c.get('twin') for c in cands):
+            targets = cands
+        else:
+            return False
+        for dep in targets:
+            if dep['identity_key'] != self_key:
+                found[dep['identity_key']] = dep
+        return True
+
+    # 合并基底实际目标与源码符号，保留已有的显式依赖。
+    for num in _bytecode_calls(f, body):
+        dep = INDEX.by_func_no.get(num)
+        if dep and dep['identity_key'] != self_key:
+            found[dep['identity_key']] = dep
+    for m in _JAF_QUAL_CALL_RE.finditer(body):
+        _add_unique(m.group(1), allow_twin=True)
+    for m in _JAF_BARE_CALL_RE.finditer(body):
+        nm = m.group(1)
+        if nm in _JAF_CALL_KEYWORDS:
+            continue
+        if cls and _add_unique(cls + '::' + nm, allow_twin=True):
+            continue
+        _add_unique(nm)
+    if cls:
+        for m in _JAF_THIS_MEM_RE.finditer(body):
+            mem = m.group(1)
+            _add_unique(cls + '::' + mem, allow_twin=True)
+            _add_unique(cls + '::' + mem + '::get', allow_twin=True)
+    # 对新补丁无法由基底确定的实例方法和重载，保守记录同名候选。
+    if code_key(txt) != code_key(INDEX.source(f)):
+        members = set(re.findall(r'\.\s*(\w+)', body))
+        bare = set(_JAF_BARE_CALL_RE.findall(body)) - _JAF_CALL_KEYWORDS
+        for dep in INDEX.funcs:
+            name=dep['name']
+            parts=name.split('::')
+            leaf=parts[-2] if len(parts)>1 and parts[-1] in ('get','set','add','remove') else parts[-1]
+            if (name in bare or (len(parts)>1 and leaf in members)) and dep['identity_key']!=self_key:
+                found[dep['identity_key']]=dep
+    return list(found.values())
+
+
+def resolve_dep_targets(specs):
+    """把 func_no / identity_key / 精确函数名 列表解析为基底函数对象。"""
+    out = []
+    if not specs:
+        return out
+    for sp in specs:
+        if isinstance(sp, int):
+            dep = INDEX.by_func_no.get(sp)
+            if dep:
+                out.append(dep)
+        elif isinstance(sp, str):
+            s = sp.strip()
+            if not s:
+                continue
+            if s.isdigit():
+                dep = INDEX.by_func_no.get(int(s))
+                if dep:
+                    out.append(dep)
+            elif s in INDEX.by_ikey:
+                out.append(INDEX.by_ikey[s])
+            else:
+                cands = INDEX.by_name.get(s) or []
+                if len(cands) == 1:
+                    out.append(cands[0])
+    return out
+
+
+def build_dep_hashes(f, patch_by_id=None, extra_deps=None):
+    """构造函数的依赖指纹映射 {identity_key: {name, func_no, code_hash}}。"""
+    p_text = patch_by_id.get(f['id']) if patch_by_id else None
+    deps = {d['identity_key']: d for d in extract_direct_dep_funcs(f, p_text)}
+    for d in resolve_dep_targets(extra_deps):
+        if d['identity_key'] != f['identity_key']:
+            deps[d['identity_key']] = d
+    out = {}
+    for dkey in sorted(deps.keys()):
+        dep = deps[dkey]
+        dp_text = patch_by_id.get(dep['id']) if patch_by_id else None
+        out[dkey] = dict(
+            name=dep['name'],
+            func_no=dep.get('func_no'),
+            code_hash=current_func_code_hash(dep, dp_text),
+        )
+    return out
+
+
+def _make_dep_hash_resolver(patch_by_id=None):
+    memo = {}
+
+    def _resolve(dep_key):
+        if dep_key in memo:
+            return memo[dep_key]
+        dep = INDEX.by_ikey.get(dep_key)
+        if dep is None:
+            memo[dep_key] = None
+            return None
+        p_text = patch_by_id.get(dep['id']) if patch_by_id else None
+        h = current_func_code_hash(dep, p_text)
+        memo[dep_key] = h
+        return h
+
+    return _resolve
 
 
 def _effective_verify_map(patches=None):
-    """仅对已登记在 verified.json 中的函数计算生效状态（'verified'|'in_progress'|'recheck'），O(已登记数)。"""
+    """仅对已登记在 verified.json 中的函数计算生效状态（含源码/依赖/EX/编译器联动复验），O(已登记数)。"""
     ldata = LEDGER.load()
     recs = ldata.get('records') or {}
     if not recs:
@@ -1801,13 +2058,17 @@ def _effective_verify_map(patches=None):
             tf = patch_target(p['file'])
             if tf is not None:
                 patch_by_id[tf['id']] = p['text']
+    env_ctx = current_verify_env()
+    dep_resolver = _make_dep_hash_resolver(patch_by_id)
     eff = {}
     for f in INDEX.funcs:
         ikey = f.get('identity_key')
         if ikey in recs:
             chash = current_func_code_hash(f, patch_by_id.get(f['id']))
-            st, rec = LEDGER.get_status(ikey, chash, ldata)
-            eff[ikey] = (st, rec)
+            st, rec, reasons = LEDGER.get_status_detail(
+                ikey, chash, ldata, env_ctx=env_ctx, dep_hash_resolver=dep_resolver
+            )
+            eff[ikey] = (st, rec, reasons)
     return eff, ldata
 
 
@@ -1836,10 +2097,12 @@ def api_status(busy=False):
     else:
         pending = sorted(set(code_files) ^ set([] if root_is_clean else deployed))
     veff, _ = _effective_verify_map(patches)
-    v_verified = sum(1 for st_v, _ in veff.values() if st_v == 'verified')
-    v_progress = sum(1 for st_v, _ in veff.values() if st_v == 'in_progress')
-    v_recheck = sum(1 for st_v, _ in veff.values() if st_v == 'recheck')
-    diff_verified = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff' and veff.get(f.get('identity_key'), ('', None))[0] == 'verified')
+    v_verified = sum(1 for st_v, _, _ in veff.values() if workspace_zones.is_full_verified(st_v))
+    v_partial = sum(1 for st_v, _, _ in veff.values() if st_v == 'partial_verified')
+    v_progress = sum(1 for st_v, _, _ in veff.values() if st_v == 'in_progress')
+    v_recheck = sum(1 for st_v, _, _ in veff.values() if st_v == 'recheck')
+    diff_verified = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff' and workspace_zones.is_full_verified(veff.get(f.get('identity_key'), ('', None, []))[0]))
+    diff_partial = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff' and veff.get(f.get('identity_key'), ('', None, []))[0] == 'partial_verified')
     diff_total = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff')
     return dict(
         functions=len(INDEX.funcs),
@@ -1854,8 +2117,8 @@ def api_status(busy=False):
         pending=pending,
         build_time=st.get('build_time'),
         roundtrip=(load_roundtrip() or {}).get('summary'),
-        verified_summary=dict(verified=v_verified, in_progress=v_progress, recheck=v_recheck,
-                              diff_verified=diff_verified, diff_total=diff_total),
+        verified_summary=dict(verified=v_verified, partial=v_partial, in_progress=v_progress, recheck=v_recheck,
+                              diff_verified=diff_verified, diff_partial=diff_partial, diff_total=diff_total),
         busy=busy,
         read_only=READ_ONLY,
         version=INDEX.version,
@@ -1981,7 +2244,9 @@ def api_function(fid, new_zone=None):
         return new_function_dict(ent)
     f = INDEX.funcs[idx_id]
     original = INDEX.source(f)
-    pp = patch_path(f)
+    pp, conflict = patch_locations(f)
+    if conflict:
+        return dict(error=conflict)
     patched = os.path.exists(pp)
     rel = patch_relpath(pp) if patched else None
     if patched and patch_target(rel) is not f:
@@ -1991,11 +2256,15 @@ def api_function(fid, new_zone=None):
     note = {'comment': COMMENT_NOTE, 'stale': STALE_NOTE, 'conflict': CONFLICT_NOTE}.get(kind) or rt_note(f)
     z = workspace_zones.ZONE_BY_ID.get(f.get('zone', 'engine'), workspace_zones.ZONE_BY_ID['engine'])
     chash = current_func_code_hash(f, source if (patched and kind == 'code') else None)
-    vst, vrec = LEDGER.get_status(f['identity_key'], chash)
+    vst, vrec, vreasons = LEDGER.get_status_detail(
+        f['identity_key'], chash, env_ctx=current_verify_env(), dep_hash_resolver=_make_dep_hash_resolver()
+    )
     return dict(id=f['id'], version=INDEX.version, func_no=f['func_no'], name=f['name'], ord=f['ord'], sig_ord=f.get('sig_ord', 0),
                 dup=f['dup'], twin=f.get('twin', False), stub=f['stub'], file=f['file'],
-                zone=z['id'], zone_label=z['label'], zone_icon=z['icon'], identity_key=f['identity_key'],
-                verify_status=vst, verify_record=vrec,
+                zone=z['id'], zone_label=z['label'], zone_icon=z['icon'], zone_overridden=bool(f.get('zone_overridden')),
+                identity_key=f['identity_key'],
+                verify_status=vst, verify_label=workspace_zones.STATUS_LABELS.get(vst, ''), verify_record=vrec,
+                verify_reasons=vreasons,
                 line=f['start'] + 1, original=original if patched else None, source=source,
                 patched=patched, patch_file=rel, kind=kind, rt=f.get('rt'), rt_note=note)
 
@@ -2004,7 +2273,7 @@ def api_index():
     """全部函数的精简列表（页面自己做函数名搜索和工程分区浏览）。
     每项 [名称, 标记, 分区序号, func_no, 验证标记]：
       标记：s=无法反编译，o=往返验证通过，d=未通过，f=暂不支持编译，n=新函数补丁；
-      验证标记：''=未记，'v'=已行为验证，'p'=重构中，'r'=源码已变需复验。"""
+      验证标记：''=未记，'v'=整函数通过，'l'=局部分支通过，'p'=重构中，'r'=源码已变需复验。"""
     INDEX.load()
     patches = list_patches()
     veff, _ = _effective_verify_map(patches)
@@ -2014,16 +2283,15 @@ def api_index():
             tf = patch_target(p['file'])
             if tf is not None:
                 patched_ids.add(tf['id'])
-    zstats = {z['id']: dict(z, total=0, diff=0, patched=0, verified=0, recheck=0) for z in workspace_zones.ZONES}
-    vcode_map = {'verified': 'v', 'in_progress': 'p', 'recheck': 'r'}
+    zstats = {z['id']: dict(z, total=0, diff=0, patched=0, verified=0, partial=0, recheck=0) for z in workspace_zones.ZONES}
     res = []
     for f in INDEX.funcs:
         rt = f.get('rt')
         code = 's' if f['stub'] else 'o' if rt == 'ok' else 'd' if rt == 'diff' else 'f' if rt else ''
         zid = f.get('zone', 'engine')
         zi = workspace_zones.ZONE_INDEX[zid]
-        vst = veff.get(f.get('identity_key'), ('', None))[0]
-        vc = vcode_map.get(vst, '')
+        vst = veff.get(f.get('identity_key'), ('', None, []))[0]
+        vc = workspace_zones.STATUS_VCODE.get(vst, '')
         res.append([f['name'], code, zi, f.get('func_no'), vc])
         zs = zstats[zid]
         zs['total'] += 1
@@ -2031,8 +2299,10 @@ def api_index():
             zs['diff'] += 1
         if f['id'] in patched_ids:
             zs['patched'] += 1
-        if vst == 'verified':
+        if workspace_zones.is_full_verified(vst):
             zs['verified'] += 1
+        elif vst == 'partial_verified':
+            zs['partial'] += 1
         elif vst == 'recheck':
             zs['recheck'] += 1
     ents = new_entries(patches)
@@ -2167,7 +2437,9 @@ def api_save(body):
         return api_save_new(body)
     f = INDEX.funcs[int(body['id'])]
     src = body['source'].replace('\r\n', '\n').rstrip('\n') + '\n'
-    path = patch_path(f)
+    path, conflict = patch_locations(f)
+    if conflict:
+        return dict(ok=False, output=conflict)
     rel = patch_relpath(path)
     if not signature_matches(f, src):
         return dict(ok=False, output='补丁名称或参数类型与打开的函数不一致。新增重载请使用新建补丁。')
@@ -2226,18 +2498,70 @@ def api_revert(body):
         return dict(ok=True, output='已删除新函数补丁 %s（副本在 backup\\%s）。' % (
             patch_display(ent['file']), os.path.basename(bak)))
     f = INDEX.funcs[int(body['id'])]
-    path = patch_path(f)
+    path, conflict = patch_locations(f)
+    if conflict:
+        return dict(ok=False, output=conflict)
     if os.path.exists(path):
         if patch_target(patch_relpath(path)) is not f:
             return dict(ok=False, output='补丁文件归属冲突，已阻止删除。')
         if READ_ONLY and not patch_marked_comments(path):
             return dict(ok=False, output=READ_ONLY_MSG)
         os.remove(path)
-    return dict(ok=True, output='已删除补丁，恢复为原始源码。')
+        KIND_CACHE.clear()
+        remaining, conflict = patch_locations(f)
+        if conflict or os.path.isfile(remaining):
+            return dict(ok=False, output=conflict or '仍有活动补丁，请重新加载核对。')
+        return dict(ok=True, output='已删除补丁，恢复为原始源码。')
+    return dict(ok=True, output='未找到活动补丁，当前为原始源码。')
+
+
+def _report_proof(f, status, evidence, chash, env, deps):
+    """报告路径相对游戏根目录。整函数和局部证据不得互换。"""
+    from pathlib import Path
+    path = (Path(ROOT) / evidence).resolve()
+    if (not evidence or not path.is_relative_to(Path(ROOT).resolve())
+            or path.suffix.lower() != '.json' or not path.is_file() or path.stat().st_size>8_000_000):
+        raise ValueError('请选择当前工程中的验证报告 JSON')
+    raw = path.read_bytes()
+    report = json.loads(raw.decode('utf-8-sig'))
+    n = f['func_no']
+    mode = 'B' if status == 'roundtrip_verified' else 'C'
+    cfg = report['env']
+    if (cfg['base_ain_sha256']!=env['base_sha'] or cfg['ex_sha256']!=env['ex_sha']
+            or cfg['sys4c_sha256']!=sha256_cached(SYS4C) or cfg['sys4dc_sha256']!=sha256_cached(SYS4DC)):
+        raise ValueError('报告的 AIN、EX 或编译器已过期')
+    if not (report['passed'] is True and not report.get('errors') and n in report['target_fnos']
+            and report['case_version'] and report['comparisons']['A_vs_'+mode]['ok']):
+        raise ValueError('报告未通过或与验证范围不符')
+    av,cv = report['variants']['A'],report['variants'][mode]
+    build=cv['build']
+    if not all(v['build']['gate_ok'] and v['run']['run_ok'] and v['run']['rc']==0 for v in (av,cv)):
+        raise ValueError('报告缺少成功的安全门或 VM 执行')
+    if (av['run']['kv'].get('PROBE_DONE')!='OK' or av['run']['kv']!=cv['run']['kv']
+            or build['ain_sha256']==av['build']['ain_sha256']):
+        raise ValueError('缺少有效的独立候选对照')
+    if report.get('scope','full') != ('partial' if status=='partial_verified' else 'full'):
+        raise ValueError('局部与整函数证据不能混用')
+    if status=='scene_verified' and not report.get('scene'):
+        raise ValueError('请选择包含场景实测记录的报告')
+    if status=='partial_verified':
+        if not build.get('checked_split') or chash != base_code_hash(f):
+            raise ValueError('缺少与当前基底一致的局部试拆证据')
+    else:
+        patch=next((p for p in build['patches'] if p.get('func_no')==n),None)
+        if not patch or patch['identity_key']!=f['identity_key'] or patch['code_hash']!=chash:
+            raise ValueError('报告未编入当前函数源码')
+        if not any(t['func_no']==n and t['replaced'] for t in build['tested_funcs']):
+            raise ValueError('报告未替换目标入口')
+    inputs={p.get('identity_key'):p.get('code_hash') for p in build['patches']}
+    for key,dep in deps.items():
+        if dep['code_hash']=='conflict' or dep['code_hash']!=inputs.get(key,base_code_hash(INDEX.by_ikey[key])):
+            raise ValueError('报告不包含当前依赖：'+dep['name'])
+    return report['case_version'],hashlib.sha256(raw).hexdigest()
 
 
 def api_verify(body):
-    """登记/更新/清除函数的重构与行为验证记录（存入 verified.json，不修改游戏文件）。"""
+    """分级登记/更新/清除函数的重构与行为验证记录（存入 verified.json，不修改游戏文件）。"""
     st = load_state()
     if problem := project_problem(st, body):
         return dict(ok=False, output=problem)
@@ -2249,21 +2573,91 @@ def api_verify(body):
     if idx_id < 0 or idx_id >= len(INDEX.funcs):
         return dict(ok=False, output='无效的函数编号。')
     f = INDEX.funcs[idx_id]
-    status = (body.get('status') or '').strip()
-    note = body.get('note') or ''
+    old = LEDGER.load()['records'].get(f['identity_key']) or {}
+    status = workspace_zones.normalize_verify_status(body.get('status') or 'keep')
+    note = body.get('note', old.get('note',''))
+    zone_override = body.get('zone_override')
+    if zone_override is not None and zone_override not in ('','auto',*workspace_zones.ZONE_IDS):
+        return dict(ok=False,output='未知分区')
     chash = current_func_code_hash(f)
+    env_ctx = current_verify_env()
+    evidence_path = (body.get('evidence_path') or '').strip()
+    case_version = evidence_sha = ''
+    full = workspace_zones.FULL_VERIFIED_STATUSES | {'partial_verified'}
+    if status not in full | {'keep','none','in_progress'}:
+        return dict(ok=False,output='未知验证状态')
+    if status in full:
+        if body.get('confirm_verification') is not True or chash=='conflict' or not all(env_ctx.values()):
+            return dict(ok=False,output='请先核对环境和补丁，明确确认本次复验并选择新报告。')
+        extra = body.get('deps',old.get('explicit_deps',[]))
+        if not isinstance(extra,list) or len(resolve_dep_targets(extra))!=len(extra):
+            return dict(ok=False,output='存在无法解析的显式依赖，请按 FUNC 指定。')
+        explicit = sorted({it['identity_key'] for it in resolve_dep_targets(extra)})
+        deps = build_dep_hashes(f, extra_deps=explicit)
+        try:
+            case_version,evidence_sha = _report_proof(f,status,evidence_path,chash,env_ctx,deps)
+            if old.get('evidence_sha')==evidence_sha:
+                raise ValueError('该报告已经登记，请使用新报告复验，或只保存备注。')
+        except (ValueError,OSError,KeyError,TypeError,AttributeError,OverflowError) as e:
+            return dict(ok=False,output='验证报告无法登记：'+str(e))
+    else:
+        deps, explicit = {}, old.get('explicit_deps',[])
+    if zone_override is not None:
+        ZONE_OVERRIDES.set_override(f, zone_override)
+        ov_map = ZONE_OVERRIDES.get_map()
+        f['zone'] = workspace_zones.classify_function(f, overrides=ov_map)
+        f['zone_overridden'] = f['identity_key'] in ov_map
+    if status=='keep':
+        rec=LEDGER.annotate(f,note)
+    else:
+        rec=LEDGER.set_record(f,status,note,chash,base_sha=st['clean_sha'],
+            evidence_path=evidence_path,ex_sha=env_ctx['ex_sha'],compiler_sha=env_ctx['compiler_sha'],
+            dep_hashes=deps,case_version=case_version,evidence_sha=evidence_sha,explicit_deps=explicit)
+    eff_st, eff_rec, eff_reasons = LEDGER.get_status_detail(
+        f['identity_key'], chash, env_ctx=env_ctx, dep_hash_resolver=_make_dep_hash_resolver()
+    )
+    lbl = workspace_zones.STATUS_LABELS.get(eff_st, '')
+    z = workspace_zones.ZONE_BY_ID[f['zone']]
+    if status=='keep':
+        msg='已保留原验证状态和证据，仅更新备注与分区。'
+    elif rec is None:
+        msg = '已清除 %s 的验证台账记录。' % f['name']
+    else:
+        msg = '已将 %s（FUNC %s）标记为「%s」（已锁定 %d 个直接依赖、EX 与编译器指纹）。' % (
+            f['name'], f.get('func_no'), lbl, len(deps)
+        )
+    return dict(ok=True, verify_status=eff_st, verify_label=lbl, verify_record=eff_rec,
+                verify_reasons=eff_reasons,
+                zone=z['id'], zone_label=z['label'], zone_icon=z['icon'],
+                zone_overridden=bool(f.get('zone_overridden')), output=msg)
+
+
+def api_zone_override(body):
+    """按函数稳定身份键设置或清除人工工程分区（防止新增剧情写回后归区漂移）。"""
+    st = load_state()
+    if problem := project_problem(st, body):
+        return dict(ok=False, output=problem)
+    INDEX.load()
+    fid = body.get('id')
+    if fid is None or is_new_request(body):
+        return dict(ok=False, output='仅支持对基底函数设置人工分区归属。')
+    idx_id = int(fid)
+    if idx_id < 0 or idx_id >= len(INDEX.funcs):
+        return dict(ok=False, output='无效的函数编号。')
+    f = INDEX.funcs[idx_id]
+    zid = (body.get('zone') or 'auto').strip()
     try:
-        rec = LEDGER.set_record(f, status, note, chash, base_sha=st.get('clean_sha', ''))
+        ZONE_OVERRIDES.set_override(f, zid)
     except ValueError as e:
         return dict(ok=False, output=str(e))
-    eff_st, eff_rec = LEDGER.get_status(f['identity_key'], chash)
-    if rec is None:
-        msg = '已清除 %s 的验证台账记录。' % f['name']
-    elif status == 'verified':
-        msg = '已将 %s（FUNC %s）标记为「已完成重构及行为验证」。' % (f['name'], f.get('func_no'))
-    else:
-        msg = '已将 %s（FUNC %s）标记为「重构/验证进行中」。' % (f['name'], f.get('func_no'))
-    return dict(ok=True, verify_status=eff_st, verify_record=eff_rec, output=msg)
+    ov_map = ZONE_OVERRIDES.get_map()
+    f['zone'] = workspace_zones.classify_function(f, overrides=ov_map)
+    f['zone_overridden'] = f['identity_key'] in ov_map
+    z = workspace_zones.ZONE_BY_ID[f['zone']]
+    msg = ('已恢复 %s 为自动分区（%s %s）。' if not f['zone_overridden']
+           else '已将 %s 固定归入分区「%s %s」（按身份键持久化）。') % (f['name'], z['icon'], z['label'])
+    return dict(ok=True, zone=z['id'], zone_label=z['label'], zone_icon=z['icon'],
+                zone_overridden=bool(f.get('zone_overridden')), output=msg)
 
 
 def api_writeback(body):
@@ -2337,11 +2731,28 @@ def api_writeback(body):
     stats['clean_sha'] = new_root_sha
     tail_lines.append('已更新干净基底 clean.ain（SHA256 %s）。' % new_root_sha[:16])
 
+    # 记录随本次写回的新剧情函数，刷新后按身份键自动固定为 story 分区，防止落入 remaining.jaf 后归区漂移
+    story_new_sigs = set()
+    for p in all_patches:
+        if p['kind'] == 'new' and p.get('zone') == 'story':
+            for fn_nm, pkey in extract_new_decls(p['text'])['functions']:
+                story_new_sigs.add((fn_nm, pkey))
+
     if auto_refresh:
         rlogs = []
         try:
             refresh_project(st, rlogs.append)
             INDEX.load()
+            if story_new_sigs:
+                pinned = 0
+                for f in INDEX.funcs:
+                    if (f['name'], f.get('sig_key', '')) in story_new_sigs and f.get('zone') != 'story':
+                        ZONE_OVERRIDES.set_override(f, 'story')
+                        f['zone'] = 'story'
+                        f['zone_overridden'] = True
+                        pinned += 1
+                if pinned:
+                    tail_lines.append('已自动将 %d 个新写回的剧情函数按身份键固定归入「📖 剧情脚本」分区。' % pinned)
             stats['refreshed'] = True
             stats['functions'] = len(INDEX.funcs)
             tail_lines.append('工程已自动刷新（%d 个函数）：\n  ' % len(INDEX.funcs) + '\n  '.join(rlogs))
@@ -2536,7 +2947,8 @@ class Handler(BaseHTTPRequestHandler):
             handlers = {'/api/check': api_check, '/api/check_all': api_check_all,
                         '/api/build': api_build, '/api/deploy': api_deploy,
                         '/api/save': api_save, '/api/revert': api_revert, '/api/refresh': api_refresh,
-                        '/api/writeback': api_writeback, '/api/verify': api_verify}
+                        '/api/writeback': api_writeback, '/api/verify': api_verify,
+                        '/api/zone_override': api_zone_override}
             h = handlers.get(u.path)
             if not h:
                 return self.send_json(dict(error='not found'), 404)

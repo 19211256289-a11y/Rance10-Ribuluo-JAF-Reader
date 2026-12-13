@@ -12,6 +12,7 @@ jaf-editor/patches/
 jaf-editor/build/
 jaf-editor/backup/
 jaf-editor/verified.json
+jaf-editor/zone_overrides.json
 jaf-editor/bin/*.exe
 jaf-editor/bin/*.dll
 alice-tools-0.10.0/

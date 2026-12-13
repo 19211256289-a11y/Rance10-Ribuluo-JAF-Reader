@@ -569,12 +569,21 @@ body.readonly #statusbar { background: var(--status-ro); }
 <div class="ide-pop" id="hoverPopup"></div>
 <div id="verifyMask">
   <div id="verifyDlg">
-    <h3>重构与行为验证台账</h3>
+    <h3>重构与行为验证台账 & 分区归属</h3>
     <div class="vmeta" id="verifyMeta"></div>
     <div class="vradios">
-      <label><input type="radio" name="vstat" value="verified" checked> ✅ 已完成重构及行为验证</label>
+      <label><input type="radio" name="vstat" value="keep" checked> 仅保存备注和分区，保留原验证状态</label>
+      <label><input type="radio" name="vstat" value="roundtrip_verified"> ✅ 原样重编通过 (A/B)</label>
+      <label><input type="radio" name="vstat" value="patch_verified"> 🛠️ 候选补丁通过 (A/C)</label>
+      <label><input type="radio" name="vstat" value="scene_verified"> 🎮 场景实测通过</label>
+      <label><input type="radio" name="vstat" value="partial_verified"> ◐ 局部分支通过（不计整函数）</label>
       <label><input type="radio" name="vstat" value="in_progress"> ⏳ 重构/验证进行中</label>
       <label><input type="radio" name="vstat" value="none"> 🗑️ 清除记录</label>
+    </div>
+    <input id="verifyEvidence" type="text" placeholder="登记通过时填写新报告 JSON 的工程相对路径" autocomplete="off" spellcheck="false">
+    <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
+      <span>工程分区归属：</span>
+      <select id="verifyZoneSel" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:var(--radius);padding:4px 7px;font:12px var(--ui)"></select>
     </div>
     <textarea id="verifyNote" placeholder="记录实测断言、边界输入与验证证据（例如：隔离 Rance10.exe 实测 ttx[5621..5710] 全清零、哨兵不变）"></textarea>
     <div class="vact">
@@ -949,7 +958,8 @@ function flagTags(i, opts) {
   if (c === 's') t += '<span class="tag stub">无法反编译</span>';
   else if (c === 'd') t += '<span class="tag stub" title="原样重编译后与原版不一致">差异</span>';
   else if (c === 'f') t += '<span class="tag stub" title="含暂不支持的写法">暂不支持</span>';
-  if (vc === 'v') t += '<span class="tag vok" title="已完成重构及行为验证">✓已验</span>';
+  if (vc === 'v') t += '<span class="tag vok" title="整函数已通过行为验证">✓已验</span>';
+  else if (vc === 'l') t += '<span class="tag vprog" title="局部分支通过（不计入整函数通过）">◐局部</span>';
   else if (vc === 'p') t += '<span class="tag vprog" title="重构/验证进行中">⋯验证中</span>';
   else if (vc === 'r') t += '<span class="tag vrechk" title="源码或补丁已变化，需重新验证">⚠需复验</span>';
   if (c === 'n') return t + '<span class="tag mod" title="新函数补丁里的函数">新函数</span>';
@@ -1060,11 +1070,15 @@ function renderZones() {
   const vs = STATUS && STATUS.verified_summary;
   if (prog) {
     const dv = vs ? vs.diff_verified : 0;
+    const dp = vs ? (vs.diff_partial || 0) : 0;
     const dt = vs ? vs.diff_total : IDX.zones.reduce((a, z) => a + (z.diff || 0), 0);
     const tv = vs ? vs.verified : IDX.zones.reduce((a, z) => a + (z.verified || 0), 0);
     const tr = vs ? vs.recheck : 0;
     const pct = dt ? Math.min(100, Math.round(dv * 1000 / dt) / 10) : 0;
-    prog.innerHTML = '重构与行为验证：差异已验 <b>' + dv + '</b> / ' + dt + '（总计已验 ' + tv + (tr ? ' · <span style="color:var(--warn)">' + tr + ' 需复验</span>' : '') + '）' +
+    prog.innerHTML = '差异 <b>' + dt + '</b> · 整函数已验 <b>' + dv + '</b>' +
+      (dp ? ' · 局部 ' + dp : '') +
+      (tv !== dv ? '（总已验 ' + tv + '）' : '') +
+      (tr ? ' · <span style="color:var(--warn)">' + tr + ' 需复验</span>' : '') +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>';
   }
   if (!activeZone || !IDX.zoneById.has(activeZone)) {
@@ -1484,10 +1498,19 @@ function updateButtons() {
   if (cur.rt === 'ok') tags += '<span class="tag rtok" title="原样重编译后与原版代码等价">往返通过</span>';
   else if (cur.rt === 'diff') tags += '<span class="tag stub" title="原样重编译后与原版代码不一致">往返未通过</span>';
   else if (cur.rt) tags += '<span class="tag stub" title="含编译器暂不支持的写法">暂不支持</span>';
-  const vnote = cur.verify_record && cur.verify_record.note ? ('：' + cur.verify_record.note + '（' + (cur.verify_record.updated_at || '') + '）') : '';
-  if (cur.verify_status === 'verified') tags += '<span class="tag vok" title="已完成重构及行为验证' + esc(vnote) + '">✓ 已行为验证</span>';
-  else if (cur.verify_status === 'in_progress') tags += '<span class="tag vprog" title="重构/验证进行中' + esc(vnote) + '">⏳ 验证中</span>';
-  else if (cur.verify_status === 'recheck') tags += '<span class="tag vrechk" title="源码或补丁已变化，建议复验' + esc(vnote) + '">⚠ 代码已变·需复验</span>';
+  const vrec = cur.verify_record || null;
+  const vnote = (vrec && vrec.note ? ('：' + vrec.note) : '') + (vrec && vrec.evidence_path ? (' [' + vrec.evidence_path + ']') : '') + (vrec && vrec.updated_at ? ('（' + vrec.updated_at + '）') : '');
+  const vlbl = cur.verify_label || '已行为验证';
+  if (cur.verify_status === 'roundtrip_verified' || cur.verify_status === 'patch_verified' || cur.verify_status === 'scene_verified' || cur.verify_status === 'verified') {
+    tags += '<span class="tag vok" title="' + esc(vlbl + vnote) + '">✓ ' + esc(vlbl) + '</span>';
+  } else if (cur.verify_status === 'partial_verified') {
+    tags += '<span class="tag vprog" title="局部分支通过，不计入整函数通过' + esc(vnote) + '">◐ 局部分支通过</span>';
+  } else if (cur.verify_status === 'in_progress') {
+    tags += '<span class="tag vprog" title="重构/验证进行中' + esc(vnote) + '">⏳ 验证中</span>';
+  } else if (cur.verify_status === 'recheck') {
+    const rtxt = (cur.verify_reasons && cur.verify_reasons.length) ? ('原因：' + cur.verify_reasons.join('；')) : '源码、依赖函数、EX 数据或编译器已变化，建议复验';
+    tags += '<span class="tag vrechk" title="' + esc(rtxt + vnote) + '">⚠ 已失效·需复验</span>';
+  }
   if (cur.patched && cur.kind === 'comment') tags += '<span class="tag rtok">注释补丁</span>';
   else if (cur.patched && cur.kind === 'stale') tags += '<span class="tag bad">注释已过期</span>';
   else if (cur.patched && cur.kind === 'conflict') tags += '<span class="tag bad">基底冲突</span>';
@@ -2231,10 +2254,19 @@ async function checkAll(zoneOverride) {
 function openVerifyDialog() {
   if (!cur || cur.is_new) return;
   $('verifyMeta').textContent = cur.name + (cur.func_no != null ? ('  (FUNC ' + cur.func_no + ')') : '') +
-    (cur.zone_label ? ('  [' + cur.zone_icon + ' ' + cur.zone_label + ']') : '');
-  const curSt = cur.verify_status === 'in_progress' ? 'in_progress' : 'verified';
-  document.querySelectorAll('#verifyDlg input[name="vstat"]').forEach(r => { r.checked = r.value === curSt; });
+    (cur.zone_label ? ('  [' + cur.zone_icon + ' ' + cur.zone_label + (cur.zone_overridden ? '·人工固定' : '') + ']') : '');
+  document.querySelectorAll('#verifyDlg input[name="vstat"]').forEach(r => { r.checked = r.value === 'keep'; });
+  $('verifyEvidence').value = '';
+  const old = cur.verify_record;
+  $('verifyMeta').textContent += ' · ' + (cur.verify_label || '未登记') + (old && old.case_version ? ' · '+old.case_version : '');
+  $('verifyMeta').title = old && old.evidence_path || '';
   $('verifyNote').value = (cur.verify_record && cur.verify_record.note) || '';
+  const sel = $('verifyZoneSel');
+  if (sel && IDX && IDX.zones) {
+    sel.innerHTML = '<option value="auto">自动分类（默认规则）</option>' +
+      IDX.zones.map(z => '<option value="' + esc(z.id) + '">' + z.icon + ' ' + esc(z.label) + '</option>').join('');
+    sel.value = cur.zone_overridden ? cur.zone : 'auto';
+  }
   $('verifyMask').classList.add('on');
   $('verifyNote').focus();
 }
@@ -2245,19 +2277,30 @@ function closeVerifyDialog() {
 async function saveVerifyDialog() {
   if (!cur || cur.is_new) return;
   const checked = document.querySelector('#verifyDlg input[name="vstat"]:checked');
-  const status = checked ? checked.value : 'verified';
+  const status = checked ? checked.value : 'keep';
   const note = $('verifyNote').value;
-  closeVerifyDialog();
+  const evidence_path = $('verifyEvidence') ? $('verifyEvidence').value : '';
+  const zone_override = $('verifyZoneSel') ? $('verifyZoneSel').value : undefined;
+  const confirm_verification = status.endsWith('_verified');
+  if (confirm_verification) {
+    if (isDirty() || !evidence_path.trim()) return alert('请先保存源码，并填写本次复验的 JSON 报告路径。');
+    if (!confirm('确认本次复验的范围与报告一致？局部通过不能代替整函数验证。')) return;
+  }
+  if (status === 'none' && !confirm('确认清除当前验证记录？')) return;
   await withBusy('正在保存验证记录', async () => {
-    const r = await post('/api/verify', reqOf({ status, note }));
+    const r = await post('/api/verify', reqOf({ status, note, evidence_path, zone_override, confirm_verification }));
     if (r.ok) {
+      closeVerifyDialog();
       cur.verify_status = r.verify_status || '';
+      cur.verify_label = r.verify_label || '';
       cur.verify_record = r.verify_record || null;
+      cur.verify_reasons = r.verify_reasons || [];
+      if (r.zone) { cur.zone = r.zone; cur.zone_label = r.zone_label; cur.zone_icon = r.zone_icon; cur.zone_overridden = !!r.zone_overridden; }
       fcache.set(cur.id, cur);
       await loadIndex();
       doSearch();
       if (activePane === 'browse') renderTree();
-    }
+    } else { alert(r.output); }
     setOut(r.output, r.ok ? 'ok' : 'bad');
   });
 }
@@ -2391,10 +2434,10 @@ async function refreshStatus() {
   }
   if (s.stale && !s.no_project) chips.push('<span class="chip warn" title="' + esc(s.stale_reason || '') + '">基底不同步，请先刷新工程</span>');
   else if (!s.no_project && !s.roundtrip) chips.push('<span class="chip warn">往返数据无效，请刷新工程</span>');
-  if (s.verified_summary && (s.verified_summary.verified || s.verified_summary.recheck)) {
+  if (s.verified_summary && (s.verified_summary.verified || s.verified_summary.partial || s.verified_summary.recheck)) {
     const vs = s.verified_summary;
-    chips.push('<span class="chip ok" title="已完成重构及行为验证的差异函数 / 总差异函数">' +
-      '✓ 已验 ' + vs.diff_verified + '/' + vs.diff_total + (vs.recheck ? ' · ' + vs.recheck + ' 需复验' : '') + '</span>');
+    chips.push('<span class="chip ok" title="往返差异 ' + vs.diff_total + ' 项中：整函数通过 ' + vs.diff_verified + ' 项，局部分支通过 ' + (vs.diff_partial || 0) + ' 项（不计整函数）">' +
+      '差异 ' + vs.diff_total + ' · 已验 ' + vs.diff_verified + (vs.diff_partial ? ' · 局部 ' + vs.diff_partial : '') + (vs.recheck ? ' · ' + vs.recheck + ' 需复验' : '') + '</span>');
   }
   const nComment = s.patches.filter(p => p.kind === 'comment').length;
   const nStale = s.patches.filter(p => p.kind === 'stale').length;

@@ -7,10 +7,11 @@
   - 「干净基底」= 常规流程（out.jam → alice）产出的 Rance10.ain。编辑器每次都在它上面
     重新应用 patches\\*.jaf，所以反复构建不会让文件越长越大。
   - 根目录 AIN 如果被常规流程更新过（哈希既不是上次部署的、也不是当前基底），
-    就把它当作新的干净基底。
+    先阻止写入，明确刷新工程时才使用新的干净基底。
   - 工程（work\\src_sj）是干净基底的反编译结果，只用来提供声明和原始源码。
 """
 import sys, os, re, json, time, shutil, struct, zlib, hashlib, subprocess, threading, traceback
+import tempfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -22,13 +23,17 @@ import aincheck
 import jam_normalize
 import writeback_outjam
 import ide_symbols
+import workspace_zones
 
 WORK = os.path.join(ED, 'work')
 BIN = os.path.join(ED, 'bin')
 PATCHES = os.path.join(ED, 'patches')
+STORY_PATCHES = os.path.join(PATCHES, 'story')
 BUILD = os.path.join(ED, 'build')
 BACKUP = os.path.join(ED, 'backup')
 VENDOR = os.path.join(ED, 'vendor')
+VERIFIED = os.path.join(ED, 'verified.json')
+LEDGER = workspace_zones.VerificationLedger(VERIFIED)
 GAME_AIN = os.path.join(ROOT, 'Rance10.ain')
 ALICE_DIR = os.path.join(ROOT, 'alice-tools-0.10.0')
 ALICE = os.path.join(ALICE_DIR, 'alice.exe')
@@ -74,7 +79,20 @@ def load_state():
 
 
 def save_state(st):
-    json.dump(st, open(STATE, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    atomic_text(STATE, json.dumps(st, ensure_ascii=False, indent=1))
+
+
+def atomic_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(mode='w', dir=os.path.dirname(path),
+                                      encoding='utf-8', newline='\n', delete=False)
+    try:
+        with tmp:
+            tmp.write(text)
+        os.replace(tmp.name, path)
+    finally:
+        if os.path.exists(tmp.name):
+            os.remove(tmp.name)
 
 
 def run(cmd, cwd=None, timeout=600, env_extra=None):
@@ -183,21 +201,54 @@ def back_ain(src, dst, fwd):
 
 # ----------------------------------------------------------------- 基底管理
 
+def forget_build(st):
+    for k in list(st):
+        if k.startswith('build_'):
+            del st[k]
+
+
+def project_problem(st, body=None):
+    """Never rebase during a status poll, edit, check, build or deploy."""
+    if not os.path.isfile(PJE) and not os.path.isfile(CLEAN) and not st.get('clean_sha'):
+        return '尚未初始化反编译工程，请先点右上角「刷新工程」。'
+    try:
+        st['root_sha'] = sha256(GAME_AIN)
+        if st['root_sha'] not in (st.get('clean_sha'), st.get('deployed_sha')):
+            return '根目录 AIN 已被外部更新，请先刷新工程，再核对补丁冲突并重新构建。'
+        if not os.path.isfile(PJE) or st.get('project_sha') != st.get('clean_sha'):
+            return '反编译工程与基底不同步，请先刷新工程。'
+        if sha256(CLEAN) != st.get('clean_sha'):
+            return 'clean.ain 已改变，请先刷新工程。'
+    except OSError as e:
+        return '无法校验工程基底，请检查文件并刷新工程：%s' % e
+    if body and body.get('version') is not None and body['version'] != INDEX.version:
+        return '标签页来自旧工程，请保留草稿，重新打开函数后合并修改。'
+    return ''
+
+
 def sync_clean(st):
-    """确定干净基底。根目录 AIN 被别的流程更新过时，以它为新基底。"""
+    """Only an explicit refresh may adopt a different root AIN."""
     root_sha = sha256(GAME_AIN)
-    changed = False
-    if not os.path.exists(CLEAN) or not st.get('clean_sha'):
-        shutil.copyfile(GAME_AIN, CLEAN)
-        st['clean_sha'] = root_sha
-        changed = True
-    elif root_sha != st.get('deployed_sha') and root_sha != st['clean_sha']:
-        shutil.copyfile(GAME_AIN, CLEAN)
-        st['clean_sha'] = root_sha
-        changed = True
-    st['root_sha'] = root_sha
+    clean_ok = os.path.isfile(CLEAN) and sha256(CLEAN) == st.get('clean_sha')
+    if root_sha == st.get('deployed_sha') and root_sha != st.get('clean_sha') and not clean_ok:
+        raise RuntimeError('已部署补丁的原始基底缺失或损坏，请先从备份恢复 clean.ain。')
+    changed = not clean_ok or root_sha not in (st.get('deployed_sha'), st.get('clean_sha'))
     if changed:
-        save_state(st)
+        tmp = CLEAN + '.refresh'
+        shutil.copyfile(GAME_AIN, tmp)
+        if sha256(tmp) != root_sha or sha256(GAME_AIN) != root_sha:
+            raise RuntimeError('刷新期间根目录 AIN 发生变化，请重新刷新。')
+        os.replace(tmp, CLEAN)
+        st['clean_sha'] = root_sha
+        st.pop('base_sj_of', None)
+        st.pop('project_sha', None)
+    if changed or root_sha == st.get('clean_sha'):
+        for k in list(st):
+            if k.startswith('deployed_'):
+                del st[k]
+    st['root_sha'] = root_sha
+    forget_build(st)
+    save_state(st)
     return changed
 
 
@@ -244,6 +295,7 @@ def refresh_project(st, log):
         except OSError:
             pass
     st['project_sha'] = st['clean_sha']
+    st['project_revision'] = time.time_ns()
     st['project_failed'] = failed
     st['project_time'] = time.strftime('%Y-%m-%d %H:%M:%S')
     save_state(st)
@@ -261,8 +313,7 @@ def refresh_project(st, log):
 
 
 def verify_roundtrip():
-    """把工程里每个函数原样重新编译，和基底 AIN 里的代码逐条比对。
-    结果写入 work\\roundtrip.json：不在 unverified 里的函数，重编译结果与原版等价。"""
+    """比较器按 main.inc 声明顺序输出 FUNC 身份。校验完整性后才发布标签。"""
     if not (os.path.exists(NORM_SJ) and os.path.exists(PJE)):
         return None
     fwd = load_map()
@@ -278,23 +329,45 @@ def verify_roundtrip():
         return None
     tmp = os.path.join(WORK, 'roundtrip.tmp.ain')
     code, out = run([SYS4C, 'patch', PJE, target, '--base-ain', NORM_SJ, '-o', tmp], cwd=WORK,
-                    env_extra={'SYS4C_COMPARE': '1', 'SYS4C_VERIFY_REPORT': '1'})
+                    env_extra={'SYS4C_COMPARE': '1', 'SYS4C_VERIFY_REPORT': '1',
+                               'SYS4C_COMPARE_INDEX': '1'})
     out = from_sj(out, fwd)
-    unverified, summary = {}, None
+    if code:
+        raise RuntimeError('往返比较失败：' + out[-500:])
+    unverified, summary, entries = {}, None, []
     for line in out.split('\n'):
         p = line.rstrip('\r').split('\t')
-        if p[0] == 'DIFF' and len(p) >= 3:
-            unverified.setdefault(p[1], 'diff')
-        elif p[0] == 'FAIL' and len(p) >= 3:
-            unverified[p[1]] = 'fail: ' + re.sub(r'\s+Called from.*$', '', p[2])[:200]
+        if p[0] == 'INDEX' and len(p) == 3:
+            entries.append((int(p[1]), p[2]))
+        elif p[0] in ('DIFF', 'FAIL') and len(p) >= 3:
+            if not entries or entries[-1][1] != p[1]:
+                raise RuntimeError('比较报告缺少匹配的 FUNC 编号，请更新 sys4c 后刷新。')
+            unverified[str(entries[-1][0])] = ('diff' if p[0] == 'DIFF' else
+                'fail: ' + re.sub(r'\s+Called from.*$', '', p[2])[:200])
         elif p[0] == 'SUMMARY':
             kv = dict(x.split('=', 1) for x in p[1:] if '=' in x)
             summary = dict(ok=int(kv.get('match', 0)) + int(kv.get('equiv', 0)) + int(kv.get('release', 0)),
                            exact=int(kv.get('match', 0)), diff=int(kv.get('diff', 0)), fail=int(kv.get('fail', 0)))
     if summary is None:
         raise RuntimeError('比对没有输出结果：' + out[-300:])
-    rt = dict(time=time.strftime('%Y-%m-%d %H:%M:%S'), summary=summary, unverified=unverified)
-    json.dump(rt, open(ROUNDTRIP, 'w', encoding='utf-8'), ensure_ascii=False)
+    INDEX.load()
+    with open(os.path.join(SRC, 'main.inc'), encoding='utf-8') as inc:
+        order = {f: i for i, f in enumerate(re.findall(r'"([^"]+\.jaf)"', inc.read()))}
+    funcs = sorted((f for f in INDEX.funcs if not f['stub']),
+                   key=lambda f: (order[f['file']], f['start']))
+    ids = [None] * len(INDEX.funcs)
+    if (len(entries) != len(funcs) or len(set(i for i, _ in entries)) != len(entries)
+            or len(entries) != summary['ok'] + summary['diff'] + summary['fail']
+            or len(unverified) != summary['diff'] + summary['fail']):
+        raise RuntimeError('比较报告的 FUNC 编号不完整或重复，请检查编译器版本。')
+    for (num, name), f in zip(entries, funcs):
+        if num < 0 or name not in mangled_names(f):
+            raise RuntimeError('FUNC 映射不一致：%d %s / %s' % (num, name, f['sig']))
+        ids[f['id']] = num
+    st = load_state()
+    rt = dict(time=time.strftime('%Y-%m-%d %H:%M:%S'), summary=summary, by_func=unverified,
+              func_ids=ids, project_sha=st['project_sha'], revision=st['project_revision'])
+    atomic_text(ROUNDTRIP, json.dumps(rt, ensure_ascii=False))
     try:
         os.remove(tmp)
     except OSError:
@@ -304,7 +377,12 @@ def verify_roundtrip():
 
 def load_roundtrip():
     try:
-        return json.load(open(ROUNDTRIP, encoding='utf-8'))
+        with open(ROUNDTRIP, encoding='utf-8') as fh:
+            rt = json.load(fh)
+        st = load_state()
+        if (rt.get('revision') and rt['revision'] == st.get('project_revision')
+                and rt.get('project_sha') == st.get('project_sha')):
+            return rt
     except Exception:
         return None
 
@@ -384,16 +462,13 @@ class Index:
         # 往返验证：None=没有数据或没有函数体，'ok'=原样重编译后与原版等价，
         # 'diff'=不一致，'fail: ...'=含编译器暂不支持的写法
         rt = load_roundtrip()
-        un = rt['unverified'] if rt else {}
+        ids = rt['func_ids'] if rt and len(rt['func_ids']) == len(funcs) else None
         for f in funcs:
-            if f['stub'] or not rt:
-                f['rt'] = None
-                continue
-            f['rt'] = 'ok'
-            for cand in mangled_names(f):
-                if cand in un:
-                    f['rt'] = un[cand]
-                    break
+            num = ids[f['id']] if ids and not f['stub'] else None
+            f['func_no'] = num
+            f['rt'] = rt['by_func'].get(str(num), 'ok') if num is not None else None
+            f['zone'] = workspace_zones.classify_function(f)
+            f['identity_key'] = workspace_zones.func_identity_key(f)
         self.files = files
         self.funcs = funcs
         self.version = time.time()
@@ -676,15 +751,58 @@ def jam_names(f):
 
 # ----------------------------------------------------------------- 补丁文件
 
-def slug(f):
+def legacy_slug(f):
     s = re.sub(r'[^0-9A-Za-z_一-鿿぀-ヿ＀-￯]+', '_', f['name']).strip('_')
     if f['ord']:
         s += '__%d' % f['ord']
     return s[:120]
 
 
+def slug(f):
+    # Keep a readable prefix. Hash the full identity, before punctuation
+    # removal, case folding or truncation. Never use the transient UI id.
+    identity = '%s\0%s\0%d' % (f['name'], f['sig_key'], f['sig_ord'])
+    # Leave space for backup/written-back-* on Windows with MAX_PATH.
+    return '%s__id_%s' % (legacy_slug(f)[:36], hashlib.sha256(identity.encode()).hexdigest()[:24])
+
+
+def patch_relpath(path):
+    """将补丁绝对路径规范为相对 PATCHES 的 POSIX 风格路径（如 'foo.jaf' 或 'story/foo.jaf'）。"""
+    rel = os.path.relpath(path, PATCHES).replace('\\', '/')
+    return rel
+
+
+def patch_abspath(rel):
+    """将相对 PATCHES 的补丁路径转为安全绝对路径。"""
+    norm = os.path.normpath(os.path.join(PATCHES, *str(rel).replace('\\', '/').split('/')))
+    base = os.path.normpath(PATCHES)
+    if norm != base and not norm.startswith(base + os.sep):
+        raise ValueError('非法补丁路径：%s' % rel)
+    return norm
+
+
+def patch_display(rel):
+    return 'patches\\' + str(rel).replace('/', '\\')
+
+
 def patch_path(f):
-    return os.path.join(PATCHES, slug(f) + '.jaf')
+    fn = slug(f) + '.jaf'
+    is_story = f.get('zone') == 'story'
+    primary = os.path.join(STORY_PATCHES if is_story else PATCHES, fn)
+    if os.path.isfile(primary):
+        return primary
+    # 兼容检查：如果另一处目录或旧命名已有属于该函数的补丁文件，优先沿用
+    cands = []
+    if is_story:
+        cands.append(fn)
+    cands.append(legacy_slug(f) + '.jaf')
+    if is_story:
+        cands.append('story/' + legacy_slug(f) + '.jaf')
+    for rel in cands:
+        existing = patch_abspath(rel)
+        if os.path.isfile(existing) and patch_target(rel) is f:
+            return existing
+    return primary
 
 
 HEADER = '// jaf-editor: '
@@ -800,13 +918,41 @@ def code_key(text):
     return ''.join(out)
 
 
+def signature_matches(f, text):
+    # Ignore braces in comments and string defaults as well.
+    header = text[:2048]
+    stripped = strip_code_noise(header)
+    if '{' not in stripped and len(text) > len(header):
+        stripped = strip_code_noise(text)
+    sig = ' '.join(stripped.split('{', 1)[0].split())
+    return func_name(sig) == f['name'] and sig_param_key(sig) == f['sig_key']
+
+
 def patch_target(fn):
-    """补丁文件名对应的函数（没有就是 None，例如新函数）。"""
+    """Resolve old filenames (root or story/ subdir) only when exact header and signature agree."""
     INDEX.load()
     if getattr(INDEX, '_pmap_of', None) is not INDEX.funcs:
-        INDEX._pmap = {slug(f) + '.jaf': f for f in INDEX.funcs}
+        paths = {}
+        for f in INDEX.funcs:
+            for stem in (slug(f), legacy_slug(f)):
+                paths.setdefault((stem + '.jaf').casefold(), []).append(f)
+        INDEX._pmap = paths
         INDEX._pmap_of = INDEX.funcs
-    return INDEX._pmap.get(fn)
+    base = os.path.basename(str(fn).replace('\\', '/'))
+    choices = INDEX._pmap.get(base.casefold(), [])
+    if not choices:
+        return None
+    try:
+        path = patch_abspath(fn)
+    except ValueError:
+        return None
+    if os.path.isfile(path):
+        name, text = read_patch(path)
+        if patch_marked_new(path):
+            return None
+        choices = [f for f in choices if (name == f['name'] or (not name and len(choices) == 1))
+                   and signature_matches(f, text)]
+    return choices[0] if len(choices) == 1 else None
 
 
 def patch_kind(fn, text):
@@ -814,11 +960,13 @@ def patch_kind(fn, text):
     'stale'：保存时是注释补丁，但原函数后来变了；
     'conflict'：代码补丁记录了保存时的基底指纹（BASE_MARK），但原基底函数后来被外部流程改过；
     'code'：普通代码补丁；'new'：新函数/全局变量补丁（带 NEW_MARK）。"""
-    path = os.path.join(PATCHES, fn)
+    path = patch_abspath(fn)
     kmark, bhash = patch_meta(path)
     if kmark == 'new':
         return 'new'
     f = patch_target(fn)
+    if f is None:
+        return 'conflict'
     try:
         st = os.stat(path)
         key = (fn, st.st_mtime_ns, st.st_size, id(INDEX.funcs))
@@ -844,20 +992,44 @@ def patch_kind(fn, text):
 KIND_CACHE = {}
 
 
+def _iter_patch_relpaths():
+    """扫描 patches 根目录与 patches/story 子目录中的 .jaf 文件，返回排序后的相对路径。"""
+    rels = []
+    if os.path.isdir(PATCHES):
+        for fn in sorted(os.listdir(PATCHES)):
+            if fn.endswith('.jaf') and os.path.isfile(os.path.join(PATCHES, fn)):
+                rels.append(fn)
+    if os.path.isdir(STORY_PATCHES):
+        for fn in sorted(os.listdir(STORY_PATCHES)):
+            if fn.endswith('.jaf') and os.path.isfile(os.path.join(STORY_PATCHES, fn)):
+                rels.append('story/' + fn)
+    return rels
+
+
 def list_patches():
     res = []
-    for fn in sorted(os.listdir(PATCHES)):
-        if fn.endswith('.jaf'):
-            name, text = read_patch(os.path.join(PATCHES, fn))
-            tf = patch_target(fn)
-            res.append(dict(
-                file=fn,
-                name=name or fn[:-4],
-                text=text,
-                kind=patch_kind(fn, text),
-                ord=(tf['ord'] if tf else 0),
-                sig_ord=(tf.get('sig_ord', 0) if tf else 0),
-            ))
+    targets = {}
+    for rel in _iter_patch_relpaths():
+        full = patch_abspath(rel)
+        name, text = read_patch(full)
+        tf = patch_target(rel)
+        kind = patch_kind(rel, text)
+        if tf and tf['id'] in targets:
+            targets[tf['id']]['kind'] = kind = 'conflict'
+        pzone = (tf['zone'] if tf else
+                 'story' if rel.startswith('story/') else
+                 'mod' if kind == 'new' else 'engine')
+        res.append(dict(
+            file=rel,
+            name=name or os.path.basename(rel)[:-4],
+            text=text,
+            kind=kind,
+            zone=pzone,
+            ord=(tf['ord'] if tf else 0),
+            sig_ord=(tf.get('sig_ord', 0) if tf else 0),
+        ))
+        if tf:
+            targets[tf['id']] = res[-1]
     return res
 
 
@@ -1283,11 +1455,12 @@ def check_new_source(src, own_file=None):
     return primary_names, '\n'.join(errs)
 
 
-def new_file_name(name):
+def new_file_name(name, zone=None):
     base = NEW_PREFIX + re.sub(r'[^0-9A-Za-z_一-鿿぀-ヿ＀-￯]+', '_', name).strip('_')[:100]
-    fn, k = base + '.jaf', 2
-    while os.path.exists(os.path.join(PATCHES, fn)):
-        fn, k = '%s_%d.jaf' % (base, k), k + 1
+    prefix = 'story/' if zone == 'story' else ''
+    fn, k = prefix + base + '.jaf', 2
+    while os.path.exists(patch_abspath(fn)):
+        fn, k = '%s%s_%d.jaf' % (prefix, base, k), k + 1
     return fn
 
 
@@ -1301,7 +1474,8 @@ CONFLICT_NOTE = ('基底冲突：保存这个代码补丁后，原基底函数�
 def patch_digest(patches):
     h = hashlib.sha256()
     for p in sorted(patches, key=lambda p: p['file']):
-        h.update(p['file'].encode('utf-8') + b'\0' + p['text'].encode('utf-8') + b'\0')
+        h.update(json.dumps([p['file'], p['name'], p['kind'], p['sig_ord'], p['text']],
+                            ensure_ascii=False).encode('utf-8') + b'\0')
     return h.hexdigest()
 
 
@@ -1319,7 +1493,9 @@ def run_patch(sources, out_path):
     """sources: [(显示名, 源码文本)] 或 [(显示名, 源码文本, sig_ord)]。返回 (ok, 输出文本)。"""
     st = load_state()
     fwd = load_map()
-    sync_clean(st)
+    problem = project_problem(st)
+    if problem:
+        return False, problem
     ensure_base_sj(st, fwd)
     pdir = os.path.join(WORK, 'patch_sj')
     shutil.rmtree(pdir, ignore_errors=True)
@@ -1360,6 +1536,8 @@ def is_new_request(body):
 
 
 def api_check(body):
+    if problem := project_problem(load_state(), body):
+        return dict(ok=False, output=problem)
     INDEX.load()
     src = body['source']
     fid = body.get('id')
@@ -1374,13 +1552,15 @@ def api_check(body):
     else:
         f = INDEX.funcs[int(fid)] if fid is not None else None
         name = f['name'] if f else body.get('name', '新函数')
-        own = os.path.basename(patch_path(f)) if f else None
+        own = patch_relpath(patch_path(f)) if f else None
         # 已有普通补丁（没有注释补丁标记）的函数照常编译：它部署的就是重编译后的版本
         has_code_patch = bool(f) and os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
         if f and not f.get('stub') and not has_code_patch and code_key(src) == code_key(INDEX.source(f)):
             return dict(ok=True, comments_only=True,
                         output='代码与原始源码相同，只有注释变化，不需要编译。\n' + COMMENT_NOTE)
     all_patches = list_patches()
+    if any(p['kind'] == 'conflict' for p in all_patches):
+        return dict(ok=False, output='有补丁存在基底或文件归属冲突，请先核对后保存。')
     # 预检 GBK 可编码性，避免检查通过但构建时回转 GBK 报错
     bad_gbk = sorted({ch for ch in src if ord(ch) > 0x7F and not _gbk_ok(ch)})
     if bad_gbk:
@@ -1400,15 +1580,22 @@ def api_check(body):
 
 
 def api_check_all(body):
-    """一键联动检查全部代码补丁与新函数补丁（可选带入编辑器中尚未保存的当前缓冲）。"""
+    """一键联动检查全部（或指定分区）代码补丁与新函数补丁（可选带入编辑器中尚未保存的当前缓冲）。"""
+    if problem := project_problem(load_state(), body):
+        return dict(ok=False, output=problem, diagnostics=[])
     INDEX.load()
+    zone_filter = (body.get('zone') or '').strip()
+    if zone_filter and zone_filter not in workspace_zones.ZONE_BY_ID:
+        return dict(ok=False, output='未知的工程分区：%s' % zone_filter, diagnostics=[])
     all_patches = list_patches()
-    conflicts = [p['name'] for p in all_patches if p['kind'] == 'conflict']
+    relevant_for_conflict = [p for p in all_patches if not zone_filter or p.get('zone') == zone_filter]
+    conflicts = [p['name'] for p in relevant_for_conflict if p['kind'] == 'conflict']
     if conflicts:
         return dict(ok=False, diagnostics=[], output=(
             '存在 %d 个基底冲突补丁，请先合并冲突后再检查：\n  - %s'
         ) % (len(conflicts), '\n  - '.join(conflicts)))
-    patches = [p for p in all_patches if p['kind'] in BUILT_KINDS]
+    patches = [p for p in all_patches if p['kind'] in BUILT_KINDS
+               and (not zone_filter or p.get('zone') == zone_filter)]
     # 若前端传入当前未保存内容，将其替换/加入本次联动检查
     cur_src = body.get('source')
     cur_id = body.get('id')
@@ -1416,19 +1603,26 @@ def api_check_all(body):
         if is_new_request(body):
             ent = find_new_req(body)
             own = ent['file'] if ent else None
-            names, err = check_new_source(cur_src, own)
-            if err:
-                return dict(ok=False, diagnostics=[], output=err)
-            patches = [p for p in patches if p['file'] != own]
-            patches.append(dict(name=names[0], text=cur_src, sig_ord=0, kind='new', file=own or ''))
+            cur_zone = (ent.get('zone') if ent else None) or (body.get('new_zone') or 'mod')
+            if not zone_filter or cur_zone == zone_filter:
+                names, err = check_new_source(cur_src, own)
+                if err:
+                    return dict(ok=False, diagnostics=[], output=err)
+                patches = [p for p in patches if p['file'] != own]
+                patches.append(dict(name=names[0], text=cur_src, sig_ord=0, kind='new', file=own or '', zone=cur_zone))
         else:
             f = INDEX.funcs[int(cur_id)]
-            own = os.path.basename(patch_path(f))
-            has_code = os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
-            if has_code or code_key(cur_src) != code_key(INDEX.source(f)):
-                patches = [p for p in patches if p['file'] != own]
-                patches.append(dict(name=f['name'], text=cur_src, sig_ord=f.get('sig_ord', 0), kind='code', file=own))
+            if not zone_filter or f.get('zone') == zone_filter:
+                own = patch_relpath(patch_path(f))
+                has_code = os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
+                if has_code or code_key(cur_src) != code_key(INDEX.source(f)):
+                    patches = [p for p in patches if p['file'] != own]
+                    patches.append(dict(name=f['name'], text=cur_src, sig_ord=f.get('sig_ord', 0), kind='code',
+                                        file=own, zone=f.get('zone')))
     if not patches:
+        if zone_filter:
+            z = workspace_zones.ZONE_BY_ID[zone_filter]
+            return dict(ok=True, diagnostics=[], output='【%s %s】分区当前没有需要编译的代码补丁或新函数补丁。' % (z['icon'], z['label']))
         return dict(ok=True, diagnostics=[], output='当前没有需要联动编译的代码补丁或新函数补丁。')
     for p in patches:
         bad_gbk = sorted({ch for ch in p['text'] if ord(ch) > 0x7F and not _gbk_ok(ch)})
@@ -1438,7 +1632,12 @@ def api_check_all(body):
                         os.path.join(WORK, 'check_all.sj.ain'))
     diags = [] if ok else parse_diagnostics(out)
     if ok:
-        msg = '全部 %d 个补丁联动编译通过：%s' % (len(patches), '、'.join(p['name'] for p in patches))
+        if zone_filter:
+            z = workspace_zones.ZONE_BY_ID[zone_filter]
+            msg = '【%s %s】分区 %d 个补丁独立编译通过：%s' % (
+                z['icon'], z['label'], len(patches), '、'.join(p['name'] for p in patches))
+        else:
+            msg = '全部 %d 个补丁联动编译通过：%s' % (len(patches), '、'.join(p['name'] for p in patches))
         if out:
             msg += '\n' + out
         return dict(ok=True, output=msg, diagnostics=[])
@@ -1457,6 +1656,12 @@ def api_build(body):
     if READ_ONLY:
         return dict(ok=False, output=READ_ONLY_MSG)
     st = load_state()
+    forget_build(st)
+    save_state(st)
+    if problem := project_problem(st, body):
+        return dict(ok=False, output=problem)
+    base_sha, root_sha = st['clean_sha'], st['root_sha']
+    jam_sha = sha256(OUT_JAM) if os.path.isfile(OUT_JAM) else None
     all_patches = list_patches()
     conflicts = [p['name'] for p in all_patches if p['kind'] == 'conflict']
     if conflicts:
@@ -1477,7 +1682,6 @@ def api_build(body):
     if os.path.exists(out_gbk):
         os.remove(out_gbk)
     if not patches:
-        sync_clean(st)
         shutil.copyfile(CLEAN, out_gbk)
         msg = '没有需要编译的补丁，构建结果就是干净基底。'
     else:
@@ -1490,8 +1694,10 @@ def api_build(body):
         ca = struct.unpack_from('<i', a, 12)[0]
         cb = struct.unpack_from('<i', b, 12)[0]
         same = a[16:16 + ca] == b[16:16 + ca]
-        msg = '%s\n应用了 %d 个补丁：%s\n代码段 %d → %d 字节（+%d），原有代码%s。' % (
-            out + '\n' if out else '', len(patches), '、'.join(p['name'] for p in patches),
+        n_story = sum(1 for p in patches if p.get('zone') == 'story')
+        zone_note = ('（含核心 %d 个、剧情 %d 个，已自动合并）' % (len(patches) - n_story, n_story)) if n_story else ''
+        msg = '%s\n应用了 %d 个补丁%s：%s\n代码段 %d → %d 字节（+%d），原有代码%s。' % (
+            out + '\n' if out else '', len(patches), zone_note, '、'.join(p['name'] for p in patches),
             ca, cb, cb - ca, '未改动' if same else '发生了变化（异常，请不要部署）')
         if not same:
             if os.path.exists(out_gbk):
@@ -1508,6 +1714,13 @@ def api_build(body):
             save_state(st)
             return dict(ok=False, output=msg.strip())
     st = load_state()
+    if (project_problem(st) or st['clean_sha'] != base_sha or st['root_sha'] != root_sha
+            or jam_sha != (sha256(OUT_JAM) if os.path.isfile(OUT_JAM) else None)
+            or patch_digest(all_patches) != patch_digest(list_patches())):
+        return dict(ok=False, output='构建期间工程、游戏文件或补丁发生变化，产物已失效。')
+    st['build_clean_sha'] = base_sha
+    st['build_root_sha'] = root_sha
+    st['build_jam_sha'] = jam_sha
     st['build_sha'] = sha256(out_gbk)
     st['build_time'] = time.strftime('%Y-%m-%d %H:%M:%S')
     st['build_patches'] = [p['name'] for p in patches]
@@ -1520,23 +1733,34 @@ def api_deploy(body):
     if READ_ONLY:
         return dict(ok=False, output=READ_ONLY_MSG)
     st = load_state()
+    if problem := project_problem(st, body):
+        return dict(ok=False, output=problem)
+    if (st.get('build_root_sha') != st['root_sha'] or st.get('build_clean_sha') != st['clean_sha']
+            or st.get('build_jam_sha') != (sha256(OUT_JAM) if os.path.isfile(OUT_JAM) else None)):
+        return dict(ok=False, output='构建与当前 AIN 或 out.jam 不匹配，请先确认基底并重新构建。')
     out_gbk = os.path.join(BUILD, 'Rance10.ain')
     if not os.path.exists(out_gbk) or sha256(out_gbk) != st.get('build_sha'):
         return dict(ok=False, output='请先构建。')
-    if st.get('build_digest') != patch_digest(list_patches()):
+    patches = list_patches()
+    if any(p['kind'] == 'conflict' for p in patches) or st.get('build_digest') != patch_digest(patches):
         return dict(ok=False, output='构建之后补丁有改动，请重新构建。')
     if game_running():
         return dict(ok=False, output='游戏正在运行，请先关闭游戏再部署。')
     root_sha = sha256(GAME_AIN)
-    if root_sha not in (st.get('deployed_sha'), st.get('clean_sha')):
+    if root_sha != st['build_root_sha']:
         return dict(ok=False, output='根目录的 Rance10.ain 在构建之后被其他流程改过，请重新构建。')
     ts = time.strftime('%Y%m%d-%H%M%S')
     bak = os.path.join(BACKUP, 'Rance10.%s.ain' % ts)
     shutil.copyfile(GAME_AIN, bak)
     tmp_dst = GAME_AIN + '.jaf_editor_tmp'
     shutil.copyfile(out_gbk, tmp_dst)
+    if (sha256(tmp_dst) != st['build_sha'] or sha256(bak) != root_sha
+            or sha256(CLEAN) != st['build_clean_sha'] or sha256(GAME_AIN) != root_sha):
+        os.remove(tmp_dst)
+        return dict(ok=False, output='部署期间文件变化，已中止替换。')
     os.replace(tmp_dst, GAME_AIN)
     st['deployed_sha'] = sha256(GAME_AIN)
+    st['root_sha'] = st['deployed_sha']
     st['deployed_time'] = time.strftime('%Y-%m-%d %H:%M:%S')
     st['deployed_patches'] = st.get('build_patches', [])
     st['deployed_digest'] = st.get('build_digest')
@@ -1550,13 +1774,49 @@ def api_deploy(body):
         os.path.basename(bak), st['deployed_sha']))
 
 
+def current_func_code_hash(f, patch_text=None):
+    """计算函数当前生效代码（若有活动代码补丁则取补丁，否则取基底源码）的规范代码指纹。"""
+    if patch_text is not None:
+        txt = patch_text
+    else:
+        pp = patch_path(f)
+        if os.path.isfile(pp) and not patch_marked_comments(pp) and patch_target(patch_relpath(pp)) is f:
+            txt = read_patch(pp)[1]
+        else:
+            txt = INDEX.source(f)
+    return hashlib.sha256(code_key(txt).encode('utf-8')).hexdigest()[:16]
+
+
+def _effective_verify_map(patches=None):
+    """仅对已登记在 verified.json 中的函数计算生效状态（'verified'|'in_progress'|'recheck'），O(已登记数)。"""
+    ldata = LEDGER.load()
+    recs = ldata.get('records') or {}
+    if not recs:
+        return {}, ldata
+    patch_by_id = {}
+    if patches is None:
+        patches = list_patches()
+    for p in patches:
+        if p['kind'] == 'code':
+            tf = patch_target(p['file'])
+            if tf is not None:
+                patch_by_id[tf['id']] = p['text']
+    eff = {}
+    for f in INDEX.funcs:
+        ikey = f.get('identity_key')
+        if ikey in recs:
+            chash = current_func_code_hash(f, patch_by_id.get(f['id']))
+            st, rec = LEDGER.get_status(ikey, chash, ldata)
+            eff[ikey] = (st, rec)
+    return eff, ldata
+
+
 def api_status(busy=False):
     st = load_state()
-    if not busy:
-        try:
-            sync_clean(st)
-        except Exception as e:
-            st['error'] = str(e)
+    problem = project_problem(st)
+    if not busy and st.get('build_sha') and (problem or st.get('build_root_sha') != st.get('root_sha')):
+        forget_build(st)
+        save_state(st)
     INDEX.load()
     patches = list_patches()
     deployed = st.get('deployed_patches', [])
@@ -1575,19 +1835,27 @@ def api_status(busy=False):
                          if cur_hashes.get(k) != norm_dep.get(k))
     else:
         pending = sorted(set(code_files) ^ set([] if root_is_clean else deployed))
+    veff, _ = _effective_verify_map(patches)
+    v_verified = sum(1 for st_v, _ in veff.values() if st_v == 'verified')
+    v_progress = sum(1 for st_v, _ in veff.values() if st_v == 'in_progress')
+    v_recheck = sum(1 for st_v, _ in veff.values() if st_v == 'recheck')
+    diff_verified = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff' and veff.get(f.get('identity_key'), ('', None))[0] == 'verified')
+    diff_total = sum(1 for f in INDEX.funcs if f.get('rt') == 'diff')
     return dict(
         functions=len(INDEX.funcs),
         stubs=sum(1 for f in INDEX.funcs if f['stub']),
         project_time=st.get('project_time'),
-        stale=bool(st.get('project_sha')) and st.get('project_sha') != st.get('clean_sha'),
+        stale=bool(problem), stale_reason=problem,
         no_project=not INDEX.funcs,
-        patches=[dict(name=p['name'], file=p['file'], kind=p['kind'], ord=p.get('ord', 0)) for p in patches],
+        patches=[dict(name=p['name'], file=p['file'], kind=p['kind'], zone=p.get('zone', 'engine'), ord=p.get('ord', 0)) for p in patches],
         deployed_patches=[] if root_is_clean else deployed,
         deployed_time=None if root_is_clean else st.get('deployed_time'),
         # 注释补丁不进 AIN，不算“未部署”
         pending=pending,
         build_time=st.get('build_time'),
         roundtrip=(load_roundtrip() or {}).get('summary'),
+        verified_summary=dict(verified=v_verified, in_progress=v_progress, recheck=v_recheck,
+                              diff_verified=diff_verified, diff_total=diff_total),
         busy=busy,
         read_only=READ_ONLY,
         version=INDEX.version,
@@ -1598,20 +1866,31 @@ def api_status(busy=False):
     )
 
 
-def api_search(q, mode):
+def _zone_allowed(f_zone, zone=None, include_story=False, include_tools=False):
+    if zone:
+        return f_zone == zone
+    if not include_story and f_zone == 'story':
+        return False
+    if not include_tools and f_zone == 'tools':
+        return False
+    return True
+
+
+def api_search(q, mode, zone=None, include_story=False, include_tools=False):
     INDEX.load()
     q = q.strip()
     res = []
     ql = q.lower()
-    kinds = {p['name']: p['kind'] for p in list_patches()}
-    patched = set(kinds)
+    kinds = {(p['name'], p['ord']): p['kind'] for p in list_patches() if p['kind'] != 'new'}
     if mode == 'text' and q:
         for f in INDEX.funcs:
+            if not _zone_allowed(f.get('zone'), zone, include_story, include_tools):
+                continue
             lines = INDEX.files[f['file']]
             for k in range(f['start'], f['end'] + 1):
                 if q in lines[k]:
-                    res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], stub=f['stub'],
-                                    patched=f['name'] in patched, kind=kinds.get(f['name']),
+                    res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], stub=f['stub'], zone=f.get('zone'),
+                                    patched=(f['name'], f['ord']) in kinds, kind=kinds.get((f['name'], f['ord'])),
                                     hit=lines[k].strip()[:120], line=k - f['start']))
                     break
             if len(res) >= 200:
@@ -1619,9 +1898,11 @@ def api_search(q, mode):
     else:
         exact, prefix, rest = [], [], []
         for f in INDEX.funcs:
+            if not _zone_allowed(f.get('zone'), zone, include_story, include_tools):
+                continue
             n = f['name'].lower()
             if not ql:
-                if f['name'] in patched:
+                if (f['name'], f['ord']) in kinds:
                     exact.append(f)
                 continue
             if ql not in n:
@@ -1629,8 +1910,8 @@ def api_search(q, mode):
             tail = n.rsplit('::', 1)[-1]
             (exact if tail == ql or n == ql else prefix if tail.startswith(ql) else rest).append(f)
         for f in (exact + prefix + rest)[:200]:
-            res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], stub=f['stub'],
-                            patched=f['name'] in patched, kind=kinds.get(f['name']), rt=f.get('rt')))
+            res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], stub=f['stub'], zone=f.get('zone'),
+                            patched=(f['name'], f['ord']) in kinds, kind=kinds.get((f['name'], f['ord'])), rt=f.get('rt')))
     return dict(results=res, total=len(res))
 
 
@@ -1672,18 +1953,24 @@ int RMyFunction(int x)
 
 
 def new_function_dict(ent):
-    return dict(id=ent['id'], name=ent['name'], ord=0, dup=False, stub=False, file=ent['file'], line=1,
+    z = workspace_zones.ZONE_BY_ID.get(ent.get('zone') or 'mod', workspace_zones.ZONE_BY_ID['mod'])
+    return dict(id=ent['id'], version=INDEX.version, name=ent['name'], ord=0, dup=False, stub=False, file=ent['file'], line=1,
+                zone=z['id'], zone_label=z['label'], zone_icon=z['icon'],
                 original=None, source=ent['text'], patched=True, kind='new', is_new=True, rt=None,
                 rt_note=NEW_NOTE)
 
 
-def api_function(fid):
+def api_function(fid, new_zone=None):
     INDEX.load()
     if fid in ('new', None):
         if READ_ONLY:
             return dict(error=READ_ONLY_MSG)
-        return dict(id=None, name='新函数', ord=0, dup=False, stub=False, file=None, line=1, original=None,
-                    source=NEW_TEMPLATE, patched=False, kind='new', is_new=True, rt=None, rt_note='')
+        zid = 'story' if new_zone == 'story' else 'mod'
+        z = workspace_zones.ZONE_BY_ID[zid]
+        return dict(id=None, version=INDEX.version, name='新剧情函数' if zid == 'story' else '新函数',
+                    ord=0, dup=False, stub=False, file=None, line=1,
+                    zone=z['id'], zone_label=z['label'], zone_icon=z['icon'],
+                    original=None, source=NEW_TEMPLATE, patched=False, kind='new', is_new=True, rt=None, rt_note='')
     idx_id = int(fid)
     if idx_id < 0:
         return dict(error='无效的函数编号。')
@@ -1696,29 +1983,69 @@ def api_function(fid):
     original = INDEX.source(f)
     pp = patch_path(f)
     patched = os.path.exists(pp)
+    rel = patch_relpath(pp) if patched else None
+    if patched and patch_target(rel) is not f:
+        return dict(error='文件归属冲突，请检查 ' + patch_display(rel))
     source = read_patch(pp)[1] if patched else original
-    kind = patch_kind(os.path.basename(pp), source) if patched else None
+    kind = patch_kind(rel, source) if patched else None
     note = {'comment': COMMENT_NOTE, 'stale': STALE_NOTE, 'conflict': CONFLICT_NOTE}.get(kind) or rt_note(f)
-    return dict(id=f['id'], name=f['name'], ord=f['ord'], sig_ord=f.get('sig_ord', 0),
+    z = workspace_zones.ZONE_BY_ID.get(f.get('zone', 'engine'), workspace_zones.ZONE_BY_ID['engine'])
+    chash = current_func_code_hash(f, source if (patched and kind == 'code') else None)
+    vst, vrec = LEDGER.get_status(f['identity_key'], chash)
+    return dict(id=f['id'], version=INDEX.version, func_no=f['func_no'], name=f['name'], ord=f['ord'], sig_ord=f.get('sig_ord', 0),
                 dup=f['dup'], twin=f.get('twin', False), stub=f['stub'], file=f['file'],
+                zone=z['id'], zone_label=z['label'], zone_icon=z['icon'], identity_key=f['identity_key'],
+                verify_status=vst, verify_record=vrec,
                 line=f['start'] + 1, original=original if patched else None, source=source,
-                patched=patched, kind=kind, rt=f.get('rt'), rt_note=note)
+                patched=patched, patch_file=rel, kind=kind, rt=f.get('rt'), rt_note=note)
 
 
 def api_index():
-    """全部函数的精简列表（页面自己做函数名搜索和分类浏览）。
-    每项 [名称, 标记]：s=无法反编译，o=往返验证通过，d=未通过，f=暂不支持编译，
-    n=新函数补丁（排在最后，id = 反编译出的函数数 + 序号）。"""
+    """全部函数的精简列表（页面自己做函数名搜索和工程分区浏览）。
+    每项 [名称, 标记, 分区序号, func_no, 验证标记]：
+      标记：s=无法反编译，o=往返验证通过，d=未通过，f=暂不支持编译，n=新函数补丁；
+      验证标记：''=未记，'v'=已行为验证，'p'=重构中，'r'=源码已变需复验。"""
     INDEX.load()
+    patches = list_patches()
+    veff, _ = _effective_verify_map(patches)
+    patched_ids = set()
+    for p in patches:
+        if p['kind'] != 'new':
+            tf = patch_target(p['file'])
+            if tf is not None:
+                patched_ids.add(tf['id'])
+    zstats = {z['id']: dict(z, total=0, diff=0, patched=0, verified=0, recheck=0) for z in workspace_zones.ZONES}
+    vcode_map = {'verified': 'v', 'in_progress': 'p', 'recheck': 'r'}
     res = []
     for f in INDEX.funcs:
         rt = f.get('rt')
         code = 's' if f['stub'] else 'o' if rt == 'ok' else 'd' if rt == 'diff' else 'f' if rt else ''
-        res.append([f['name'], code])
-    ents = new_entries()
+        zid = f.get('zone', 'engine')
+        zi = workspace_zones.ZONE_INDEX[zid]
+        vst = veff.get(f.get('identity_key'), ('', None))[0]
+        vc = vcode_map.get(vst, '')
+        res.append([f['name'], code, zi, f.get('func_no'), vc])
+        zs = zstats[zid]
+        zs['total'] += 1
+        if rt == 'diff':
+            zs['diff'] += 1
+        if f['id'] in patched_ids:
+            zs['patched'] += 1
+        if vst == 'verified':
+            zs['verified'] += 1
+        elif vst == 'recheck':
+            zs['recheck'] += 1
+    ents = new_entries(patches)
     for e in ents:
-        res.append([e['name'], 'n'])
-    return dict(version=INDEX.version, funcs=res,
+        zid = e.get('zone') or 'mod'
+        if zid not in zstats:
+            zid = 'mod'
+        zi = workspace_zones.ZONE_INDEX[zid]
+        res.append([e['name'], 'n', zi, None, ''])
+        zstats[zid]['total'] += 1
+        zstats[zid]['patched'] += 1
+    zones_out = [zstats[z['id']] for z in workspace_zones.ZONES]
+    return dict(version=INDEX.version, funcs=res, zones=zones_out,
                 new_sig='|'.join(e['file'] + ':' + e['name'] for e in ents))
 
 
@@ -1728,12 +2055,18 @@ def split_terms(q):
     return [t.lower() for t in terms if t]
 
 
-def api_find(q, limit=150):
+def api_find(q, limit=150, zone=None, include_story=False, include_tools=False):
     """代码搜索：每个词都要在函数里出现（不区分大小写）。补丁过的函数搜补丁里的文本（含注释）。
-    返回每个函数前几行命中的行（行号从函数第一行算起）。"""
+    默认排除剧情脚本(story)与调试工具(tools)，可通过参数覆盖或限定具体分区。"""
     terms = split_terms(q)
+    excluded = []
+    if not zone:
+        if not include_story:
+            excluded.append('story')
+        if not include_tools:
+            excluded.append('tools')
     if not terms:
-        return dict(results=[], total=0, truncated=False)
+        return dict(results=[], total=0, truncated=False, excluded_zones=excluded)
     INDEX.load_lower()
     patched = {}
     all_patches = list_patches()
@@ -1759,23 +2092,29 @@ def api_find(q, limit=150):
                     hits.append([k + 1, lines[k].strip()[:200]])
         total += 1
         name_hit = any(t in f['name'].lower() for t in terms)
-        res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], count=count, hits=hits, name_hit=name_hit,
-                        lines=len(lines)))
+        res.append(dict(id=f['id'], name=f['name'], ord=f['ord'], zone=f.get('zone'),
+                        count=count, hits=hits, name_hit=name_hit, lines=len(lines)))
 
     for fname, text in INDEX.lower.items():
         funcs = INDEX.by_file.get(fname, [])
+        allowed = [f for f in funcs if _zone_allowed(f.get('zone'), zone, include_story, include_tools)]
+        if not allowed:
+            continue
         file_ok = all(t in text for t in terms)
-        for f in funcs:
+        for f in allowed:
             if f['id'] in patched:
                 scan(f, patched[f['id']].split('\n'))
             elif file_ok and not f['stub']:
                 lines = INDEX.files[fname][f['start']:f['end'] + 1]
                 scan(f, lines)
     for e in new_entries(all_patches):
-        scan(dict(e, ord=0), e['text'].split('\n'))
+        ez = e.get('zone') or 'mod'
+        if _zone_allowed(ez, zone, include_story, include_tools):
+            scan(dict(e, ord=0, zone=ez), e['text'].split('\n'))
     # 名字也命中的排前面，其次按命中行数
     res.sort(key=lambda r: (not r['name_hit'], -r['count'], r['lines']))
-    return dict(results=res[:limit], total=total, truncated=total > limit, terms=terms)
+    return dict(results=res[:limit], total=total, truncated=total > limit, terms=terms,
+                zone=zone or '', excluded_zones=excluded)
 
 
 def api_jam(fid, limit=4000):
@@ -1800,6 +2139,8 @@ def api_jam(fid, limit=4000):
 
 
 def api_save_new(body):
+    if problem := project_problem(load_state(), body):
+        return dict(ok=False, output=problem)
     if READ_ONLY:
         return dict(ok=False, output=READ_ONLY_MSG)
     src = body['source'].replace('\r\n', '\n').rstrip('\n') + '\n'
@@ -1809,25 +2150,37 @@ def api_save_new(body):
     names, err = check_new_source(src, ent['file'] if ent else None)
     if err:
         return dict(ok=False, output='没有保存：\n' + err)
-    fn = ent['file'] if ent else new_file_name(names[0])
-    open(os.path.join(PATCHES, fn), 'w', encoding='utf-8', newline='\n').write(
-        HEADER + names[0] + '\n' + NEW_MARK + '\n' + src)
+    fn = ent['file'] if ent else new_file_name(names[0], zone=body.get('new_zone') or body.get('zone'))
+    atomic_text(patch_abspath(fn), HEADER + names[0] + '\n' + NEW_MARK + '\n' + src)
     new = next((e for e in new_entries() if e['file'] == fn), None)
     summary = _new_decl_summary(extract_new_decls(src))
-    out = '已保存新声明补丁 patches\\%s（%s）\n「构建」「部署」后进入游戏。' % (fn, summary)
+    out = '已保存新声明补丁 %s（%s）\n「构建」「部署」后进入游戏。' % (patch_display(fn), summary)
     return dict(ok=True, patched=True, kind='new', is_new=True, id=new['id'] if new else None,
-                name=names[0], file=fn, output=out)
+                name=names[0], file=fn, zone=(new['zone'] if new else 'mod'), output=out)
 
 
 def api_save(body):
+    if problem := project_problem(load_state(), body):
+        return dict(ok=False, output=problem)
     INDEX.load()
     if is_new_request(body):
         return api_save_new(body)
     f = INDEX.funcs[int(body['id'])]
     src = body['source'].replace('\r\n', '\n').rstrip('\n') + '\n'
+    path = patch_path(f)
+    rel = patch_relpath(path)
+    if not signature_matches(f, src):
+        return dict(ok=False, output='补丁名称或参数类型与打开的函数不一致。新增重载请使用新建补丁。')
+    if os.path.isfile(path):
+        if patch_target(rel) is not f:
+            return dict(ok=False, output='补丁文件归属冲突，已阻止覆盖。')
+        if READ_ONLY and not patch_marked_comments(path):
+            return dict(ok=False, output=READ_ONLY_MSG)
+        if patch_kind(rel, read_patch(path)[1]) == 'conflict' and not body.get('resolve_conflict'):
+            return dict(ok=False, output='请对照最新基底合并修改，再确认解决冲突。')
     if src.strip() == INDEX.source(f).strip():
-        if os.path.exists(patch_path(f)):
-            os.remove(patch_path(f))
+        if os.path.exists(path):
+            os.remove(path)
         return dict(ok=True, patched=False, output='内容与原始源码相同，未保存补丁。')
     comments_only = not f.get('stub') and code_key(src) == code_key(INDEX.source(f))
     if READ_ONLY and not comments_only:
@@ -1838,39 +2191,79 @@ def api_save(body):
         rt_val = str(f.get('rt') or '')
         if rt_val.startswith('fail'):
             return dict(ok=False, output='该函数含有编译器暂不支持的语法（%s），无法安全重编译；仅允许保存纯注释。' % rt_val)
-    was_code = os.path.exists(patch_path(f)) and not patch_marked_comments(patch_path(f))
+    was_code = os.path.exists(path) and not patch_marked_comments(path)
     meta_line = (KIND_MARK + '\n') if comments_only else (BASE_MARK + base_code_hash(f) + '\n')
-    open(patch_path(f), 'w', encoding='utf-8', newline='\n').write(
-        HEADER + f['name'] + '\n' + meta_line + src)
+    atomic_text(path, HEADER + f['name'] + '\n' + meta_line + src)
     KIND_CACHE.clear()
+    disp = patch_display(patch_relpath(patch_path(f)))
     if comments_only:
-        out = '已保存为注释补丁 patches\\%s\n%s' % (os.path.basename(patch_path(f)), COMMENT_NOTE)
+        out = '已保存为注释补丁 %s\n%s' % (disp, COMMENT_NOTE)
         if was_code and f['name'] in load_state().get('deployed_patches', []):
             out += ('\n注意：游戏里现在是这个函数重新编译后的版本；下次「构建」「部署」后会换回原版代码'
                     '（代码逻辑相同，只是不再重新编译）。')
         return dict(ok=True, patched=True, kind='comment', output=out)
-    out = '已保存代码补丁 patches\\%s（已记录当前基底指纹，外部 AIN 更新时将自动检测冲突）' % os.path.basename(patch_path(f))
+    out = '已保存代码补丁 %s（已记录当前基底指纹，外部 AIN 更新时将自动检测冲突）' % disp
     if f.get('rt') == 'diff':
         out += '\n' + RT_WARN['diff']
     return dict(ok=True, patched=True, kind='code', output=out)
 
 
 def api_revert(body):
+    if problem := project_problem(load_state(), body):
+        return dict(ok=False, output=problem)
     INDEX.load()
     if is_new_request(body):
+        if READ_ONLY:
+            return dict(ok=False, output=READ_ONLY_MSG)
         ent = find_new_req(body)
         if ent is None:
             return dict(ok=True, output='这个新函数还没有保存，没有补丁文件。')
-        path = os.path.join(PATCHES, ent['file'])
-        bak = os.path.join(BACKUP, 'deleted-%s-%s' % (time.strftime('%Y%m%d-%H%M%S'), ent['file']))
+        path = patch_abspath(ent['file'])
+        safe_name = ent['file'].replace('/', '__').replace('\\', '__')
+        bak = os.path.join(BACKUP, 'deleted-%s-%s' % (time.strftime('%Y%m%d-%H%M%S'), safe_name))
         shutil.copyfile(path, bak)
         os.remove(path)
-        return dict(ok=True, output='已删除新函数补丁 patches\\%s（副本在 backup\\%s）。' % (
-            ent['file'], os.path.basename(bak)))
+        return dict(ok=True, output='已删除新函数补丁 %s（副本在 backup\\%s）。' % (
+            patch_display(ent['file']), os.path.basename(bak)))
     f = INDEX.funcs[int(body['id'])]
-    if os.path.exists(patch_path(f)):
-        os.remove(patch_path(f))
+    path = patch_path(f)
+    if os.path.exists(path):
+        if patch_target(patch_relpath(path)) is not f:
+            return dict(ok=False, output='补丁文件归属冲突，已阻止删除。')
+        if READ_ONLY and not patch_marked_comments(path):
+            return dict(ok=False, output=READ_ONLY_MSG)
+        os.remove(path)
     return dict(ok=True, output='已删除补丁，恢复为原始源码。')
+
+
+def api_verify(body):
+    """登记/更新/清除函数的重构与行为验证记录（存入 verified.json，不修改游戏文件）。"""
+    st = load_state()
+    if problem := project_problem(st, body):
+        return dict(ok=False, output=problem)
+    INDEX.load()
+    fid = body.get('id')
+    if fid is None or is_new_request(body):
+        return dict(ok=False, output='仅支持对基底函数登记重构验证记录。')
+    idx_id = int(fid)
+    if idx_id < 0 or idx_id >= len(INDEX.funcs):
+        return dict(ok=False, output='无效的函数编号。')
+    f = INDEX.funcs[idx_id]
+    status = (body.get('status') or '').strip()
+    note = body.get('note') or ''
+    chash = current_func_code_hash(f)
+    try:
+        rec = LEDGER.set_record(f, status, note, chash, base_sha=st.get('clean_sha', ''))
+    except ValueError as e:
+        return dict(ok=False, output=str(e))
+    eff_st, eff_rec = LEDGER.get_status(f['identity_key'], chash)
+    if rec is None:
+        msg = '已清除 %s 的验证台账记录。' % f['name']
+    elif status == 'verified':
+        msg = '已将 %s（FUNC %s）标记为「已完成重构及行为验证」。' % (f['name'], f.get('func_no'))
+    else:
+        msg = '已将 %s（FUNC %s）标记为「重构/验证进行中」。' % (f['name'], f.get('func_no'))
+    return dict(ok=True, verify_status=eff_st, verify_record=eff_rec, output=msg)
 
 
 def api_writeback(body):
@@ -1881,6 +2274,8 @@ def api_writeback(body):
     if not os.path.exists(OUT_JAM):
         return dict(ok=False, output='未找到 alice-tools-0.10.0\\out.jam。')
     st = load_state()
+    if problem := project_problem(st, body):
+        return dict(ok=False, output=problem)
     if sha256(GAME_AIN) != st.get('deployed_sha'):
         return dict(ok=False, output='当前游戏目录的 Rance10.ain 不是由编辑器最新部署的产物，请先「构建」并「部署到游戏」后再写回 out.jam。')
     all_patches = list_patches()
@@ -1912,9 +2307,11 @@ def api_writeback(body):
             arch_dir = os.path.join(BACKUP, 'written-back-' + time.strftime('%Y%m%d-%H%M%S'))
             os.makedirs(arch_dir, exist_ok=True)
             for p in to_archive:
-                src_p = os.path.join(PATCHES, p['file'])
+                src_p = patch_abspath(p['file'])
                 if os.path.exists(src_p):
-                    shutil.move(src_p, os.path.join(arch_dir, p['file']))
+                    dst_p = os.path.join(arch_dir, *p['file'].split('/'))
+                    os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+                    shutil.move(src_p, dst_p)
                     archived.append(p['file'])
             stats['archived_dir'] = os.path.basename(arch_dir)
             stats['archived_patches'] = archived
@@ -1927,6 +2324,7 @@ def api_writeback(body):
     st = load_state()
     st['clean_sha'] = new_root_sha
     st['root_sha'] = new_root_sha
+    forget_build(st)
     for k in ('deployed_sha', 'deployed_time', 'deployed_patches', 'deployed_digest',
               'deployed_hashes', 'build_sha', 'build_time', 'build_patches', 'build_digest',
               'base_sj_of'):
@@ -2085,11 +2483,16 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.send_json(api_status(busy=True))
             elif u.path == '/api/search':
-                self.send_json(api_search(q.get('q', [''])[0], q.get('mode', ['name'])[0]))
+                self.send_json(api_search(
+                    q.get('q', [''])[0], q.get('mode', ['name'])[0],
+                    zone=(q.get('zone', [''])[0] or None),
+                    include_story=q.get('include_story', ['0'])[0] == '1',
+                    include_tools=q.get('include_tools', ['0'])[0] == '1',
+                ))
             elif u.path == '/api/function':
                 if 'id' not in q:
                     return self.send_json(dict(error='missing id'), 400)
-                self.send_json(api_function(q['id'][0]))
+                self.send_json(api_function(q['id'][0], new_zone=(q.get('zone', [''])[0] or None)))
             elif u.path == '/api/jam':
                 if 'id' not in q:
                     return self.send_json(dict(error='missing id'), 400)
@@ -2097,7 +2500,12 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == '/api/index':
                 self.send_json(api_index())
             elif u.path == '/api/find':
-                self.send_json(api_find(q.get('q', [''])[0]))
+                self.send_json(api_find(
+                    q.get('q', [''])[0],
+                    zone=(q.get('zone', [''])[0] or None),
+                    include_story=q.get('include_story', ['0'])[0] == '1',
+                    include_tools=q.get('include_tools', ['0'])[0] == '1',
+                ))
             elif u.path == '/api/ide/symbol':
                 self.send_json(api_ide_symbol(q.get('name', [''])[0]))
             elif u.path == '/api/ide/symbols':
@@ -2128,7 +2536,7 @@ class Handler(BaseHTTPRequestHandler):
             handlers = {'/api/check': api_check, '/api/check_all': api_check_all,
                         '/api/build': api_build, '/api/deploy': api_deploy,
                         '/api/save': api_save, '/api/revert': api_revert, '/api/refresh': api_refresh,
-                        '/api/writeback': api_writeback}
+                        '/api/writeback': api_writeback, '/api/verify': api_verify}
             h = handlers.get(u.path)
             if not h:
                 return self.send_json(dict(error='not found'), 404)

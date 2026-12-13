@@ -78,6 +78,8 @@ def run_writeback(alice_exe, clean_ain, deployed_ain, out_jam, backup_dir,
         if not os.path.exists(path):
             return False, '找不到 %s：%s' % (label, path), {}
 
+    inputs = (clean_ain, deployed_ain, out_jam)
+    before = tuple(map(_sha256, inputs))
     tmp = tempfile.mkdtemp(prefix='jaf_wb_')
     try:
         # 0. 写回前预检：核验原 out.jam 能否以 clean_ain 无错编译并与之同步
@@ -364,6 +366,9 @@ def run_writeback(alice_exe, clean_ain, deployed_ain, out_jam, backup_dir,
         shutil.copyfile(out_jam, bak_jam)
         tmp_dst = out_jam + '.jaf_editor_wb_tmp'
         shutil.copyfile(cand_jam, tmp_dst)
+        if tuple(map(_sha256, inputs)) != before:
+            os.remove(tmp_dst)
+            return False, '写回验证期间 AIN 或 out.jam 已被修改，已取消写回。', {}
         os.replace(tmp_dst, out_jam)
         stats['out_backup'] = os.path.basename(bak_jam)
 

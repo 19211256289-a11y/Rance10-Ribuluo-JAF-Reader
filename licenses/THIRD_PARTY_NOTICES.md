@@ -5,7 +5,7 @@
 1. **sys4lang（AIN v12 扩展分支）**
    - 上游项目：https://github.com/kichikuou/sys4lang
    - 许可证：GPL-2.0
-   - 说明：在原版 `sys4lang` 基础上扩展了 System 4 AIN v12（《兰斯 10》）语法解析、类型分析、代码生成、反编译、增量补丁（支持追加全局变量、新建自定义 `struct`/`class`/`enum`/`delegate`、新增重载与 `--source-ordinal` 同名成对重载定向编辑）与往返校验支持。对应完整修改源码位于仓库 `sys4lang/` 目录（Windows Release 压缩包中随附于 `licenses/sys4lang-v12-src.tar.gz`）。
+   - 说明：在原版 `sys4lang` 基础上扩展了 System 4 AIN v12（《兰斯 10》）语法解析、类型分析、代码生成、反编译（含浮点除法分母转换保留修复）、增量补丁（支持追加全局变量、新建自定义 `struct`/`class`/`enum`/`delegate`、新增重载、`--source-ordinal` 同名成对重载定向编辑）与按 FUNC 编号精确绑定的往返校验（`SYS4C_COMPARE_INDEX`）。对应完整修改源码位于仓库 `sys4lang/` 目录（Windows Release 压缩包中随附于 `licenses/sys4lang-v12-src.tar.gz`）。
 
 2. **alice-tools 0.10.0**（仅包含于 Windows Release 压缩包）
    - 上游项目：https://github.com/nunuhara/alice-tools

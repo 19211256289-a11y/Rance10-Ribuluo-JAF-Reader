@@ -122,6 +122,48 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 .tag.stub { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .tag.rtok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .tag.bad { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
+.tag.zone { color: var(--text); background: var(--panel2); border-color: var(--line); cursor: pointer; }
+.tag.zone:hover { border-color: var(--accent); color: var(--accent); }
+.tag.vok { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.tag.vprog { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.tag.vrechk { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.wsbar { display: flex; gap: 3px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--panel2); flex: none; align-items: center; }
+.wsbar button { flex: 1; font-size: 11.5px; padding: 3px 6px; border-radius: 4px; color: var(--muted); background: transparent; border: 1px solid transparent; }
+.wsbar button:hover { background: var(--hover); color: var(--text); }
+.wsbar button.on { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 600; }
+.zfilter { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--muted); }
+.zchip { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); cursor: pointer; }
+.zchip.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.zchip.off { text-decoration: line-through; opacity: .72; }
+.zone-row { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; border-left: 2px solid transparent; font-size: 12.5px; }
+.zone-row:hover { background: var(--hover); }
+.zone-row.active { background: var(--sel); border-left-color: var(--accent); font-weight: 600; }
+.zone-row .zico { width: 18px; text-align: center; flex: none; }
+.zone-row .zname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-row .zmeta { display: flex; gap: 4px; align-items: center; font-size: 11px; color: var(--faint); flex: none; }
+.zone-row .zdiff { color: var(--warn); background: var(--warn-soft); padding: 0 5px; border-radius: 99px; }
+.zone-row .zver { color: var(--ok); background: var(--ok-soft); padding: 0 5px; border-radius: 99px; }
+.zone-head { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line2); background: var(--panel2); flex: none; }
+.zone-head .zh-top { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.zone-head .zh-sub { display: flex; gap: 4px; flex-wrap: wrap; }
+.zone-head .zh-sub button { font-size: 11px; padding: 1px 8px; border-radius: 99px; color: var(--muted); }
+.zone-head .zh-sub button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.zone-prog { padding: 6px 10px; border-top: 1px solid var(--line2); font-size: 11px; color: var(--muted); background: var(--panel2); flex: none; }
+.zone-prog .bar { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+.zone-prog .bar > i { display: block; height: 100%; background: var(--ok); width: 0; transition: width .2s; }
+.patch-bar { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line2); background: var(--panel2); flex: none; align-items: center; flex-wrap: wrap; }
+.patch-bar button { font-size: 11px; padding: 2px 8px; border-radius: 99px; color: var(--muted); }
+.patch-bar button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.patch-bar .sp { flex: 1; }
+#verifyMask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 95; display: none; place-items: center; }
+#verifyMask.on { display: grid; }
+#verifyDlg { width: min(480px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+#verifyDlg h3 { margin: 0; font-size: 14px; }
+#verifyDlg .vmeta { font: 12px var(--mono); color: var(--muted); word-break: break-all; }
+#verifyDlg .vradios { display: flex; gap: 8px; flex-wrap: wrap; }
+#verifyDlg .vradios label { display: flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; background: var(--panel2); }
+#verifyDlg textarea { width: 100%; min-height: 84px; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 7px 9px; font: 12.5px/1.5 var(--ui); }
+#verifyDlg .vact { display: flex; justify-content: flex-end; gap: 6px; }
 .tree-cls { display: flex; align-items: baseline; gap: 5px; padding: 3.5px 11px; cursor: pointer; font: 12px var(--mono); }
 .tree-cls:hover { background: var(--hover); }
 .tree-cls .tw { color: var(--faint); width: 10px; flex: none; }
@@ -374,12 +416,33 @@ body.readonly #statusbar { background: var(--status-ro); }
 
 <div class="app">
   <aside id="side">
+    <div class="wsbar" id="wsModeBar" title="切换工作区视角（不影响跨分区 Ctrl+点击 跳转与单 AIN 统一构建）">
+      <button data-wsmode="core" class="on" title="日常开发默认：搜索排除剧情脚本与调试工具">🧭 核心</button>
+      <button data-wsmode="story" title="单独打开剧情工程：仅聚焦剧情脚本，独立保存至 patches/story/ 并可单独检查">📖 剧情工程</button>
+      <button data-wsmode="all" title="全库模式：包含全部 10 个工程分区">🌐 全库</button>
+    </div>
     <nav class="seg">
+      <button data-pane="zones">分区</button>
       <button data-pane="search" class="on">搜索</button>
       <button data-pane="browse">浏览</button>
       <button data-pane="patches">补丁<span class="n" id="nPatches"></span></button>
       <button data-pane="recent">最近</button>
     </nav>
+    <div class="pane" id="pane-zones">
+      <div class="zone-head" id="zoneHead">
+        <div class="zh-top"><span id="zoneTitle">工程分区（10 类）</span><button class="ghost" id="btnZoneBack" style="display:none;margin-left:auto;font-size:11px;padding:1px 7px">← 全部区</button></div>
+        <div class="zh-sub" id="zoneSubFilter" style="display:none">
+          <button data-zf="all" class="on">全部</button>
+          <button data-zf="diff">差异</button>
+          <button data-zf="todo_diff">待验差异</button>
+          <button data-zf="verified">已验证</button>
+          <button data-zf="patched">已补丁</button>
+        </div>
+        <input id="zq" type="text" placeholder="筛选当前分区函数名或类名" autocomplete="off" spellcheck="false" style="display:none">
+      </div>
+      <div class="list" id="zoneList"></div>
+      <div class="zone-prog" id="zoneProg">重构与行为验证进度：读取中…</div>
+    </div>
     <div class="pane on" id="pane-search">
       <div class="searchbox">
         <div class="row"><input id="q" type="text" placeholder="函数名、代码、注释、技能号……" autocomplete="off" spellcheck="false"><kbd>Ctrl K</kbd></div>
@@ -389,14 +452,24 @@ body.readonly #statusbar { background: var(--status-ro); }
           <button data-scope="code">代码</button>
           <span class="note">空格 = 同时包含</span>
         </div>
+        <div class="zfilter" id="searchZoneBar"></div>
       </div>
       <div class="list" id="results"></div>
     </div>
     <div class="pane" id="pane-browse">
-      <div class="searchbox"><input id="bq" type="text" placeholder="筛选类名或函数名" autocomplete="off" spellcheck="false"></div>
+      <div class="searchbox"><input id="bq" type="text" placeholder="筛选类名或函数名（遵循当前模式）" autocomplete="off" spellcheck="false"></div>
       <div class="list" id="tree"></div>
     </div>
-    <div class="pane" id="pane-patches"><div class="list" id="patches"></div></div>
+    <div class="pane" id="pane-patches">
+      <div class="patch-bar" id="patchBar">
+        <button data-pf="all" class="on">全部</button>
+        <button data-pf="core">核心</button>
+        <button data-pf="story">📖 剧情</button>
+        <span class="sp"></span>
+        <button id="btnCheckStory" title="独立编译检查剧情分区（patches/story/）修改过的函数">检查剧情</button>
+      </div>
+      <div class="list" id="patches"></div>
+    </div>
     <div class="pane" id="pane-recent"><div class="list" id="recent"></div></div>
   </aside>
   <div class="resizer" id="sideResizer"></div>
@@ -409,6 +482,7 @@ body.readonly #statusbar { background: var(--status-ro); }
         <button id="btnJam" class="toggle" disabled title="out.jam 对应汇编字节码">字节码</button>
         <button id="btnDiff" class="toggle" disabled title="逐行对比当前代码与最新基底源码">对比基底</button>
         <button id="btnSym" class="toggle" title="类 / 接口 / 枚举 / HLL 类型定义浏览器">类型</button>
+        <button id="btnVerify" disabled title="记录该函数的重构与行为验证状态（写入 verified.json）">验证记录</button>
         <div class="sep"></div>
         <button id="btnCheck" disabled title="编译检查当前函数（Ctrl+Enter）">检查</button>
         <button id="btnSave" disabled title="保存（Ctrl+S）">保存补丁</button>
@@ -493,6 +567,22 @@ body.readonly #statusbar { background: var(--status-ro); }
 <div class="ide-pop" id="acPopup"><div id="acList"></div><div id="acDoc"></div></div>
 <div class="ide-pop" id="sigPopup"></div>
 <div class="ide-pop" id="hoverPopup"></div>
+<div id="verifyMask">
+  <div id="verifyDlg">
+    <h3>重构与行为验证台账</h3>
+    <div class="vmeta" id="verifyMeta"></div>
+    <div class="vradios">
+      <label><input type="radio" name="vstat" value="verified" checked> ✅ 已完成重构及行为验证</label>
+      <label><input type="radio" name="vstat" value="in_progress"> ⏳ 重构/验证进行中</label>
+      <label><input type="radio" name="vstat" value="none"> 🗑️ 清除记录</label>
+    </div>
+    <textarea id="verifyNote" placeholder="记录实测断言、边界输入与验证证据（例如：隔离 Rance10.exe 实测 ttx[5621..5710] 全清零、哨兵不变）"></textarea>
+    <div class="vact">
+      <button id="btnVerifyCancel">取消</button>
+      <button id="btnVerifySave" class="primary">保存记录</button>
+    </div>
+  </div>
+</div>
 <div class="ide-pop" id="defPicker"><div class="dp-h" id="dpHead">选择要跳转的定义</div><div class="dp-list" id="dpList"></div></div>
 <div id="paletteMask">
   <div id="paletteBox">
@@ -569,10 +659,25 @@ let navPos = -1;
 let navLock = false;
 let newTabSeq = 0;
 
+// 工程分区 & 工作区模式状态
+let wsMode = 'core';         // 'core' (默认排除剧情与工具) | 'story' (单独剧情工程) | 'all' (全库)
+let includeStory = false;
+let includeTools = false;
+let activeZone = '';         // ''=总览 | zone id (如 'battle', 'story')
+let zoneSubFilter = 'all';   // 'all' | 'diff' | 'todo_diff' | 'verified' | 'patched'
+let patchFilter = 'all';     // 'all' | 'core' | 'story'
+let openZoneClasses = new Set();
+
 const store = {
   get(k, d) { try { const v = localStorage.getItem('jafed.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('jafed.' + k, JSON.stringify(v)); } catch {} },
 };
+wsMode = store.get('wsMode', 'core');
+includeStory = !!store.get('includeStory', false);
+includeTools = !!store.get('includeTools', false);
+activeZone = store.get('activeZone', '');
+zoneSubFilter = store.get('zoneSubFilter', 'all');
+patchFilter = store.get('patchFilter', 'all');
 
 // ------------------------------------------------------------------ theme (VS Code Dark+ / Light+)
 function applyTheme(t) {
@@ -749,18 +854,77 @@ function closeOtherTabs() {
 async function loadIndex() {
   const d = await get('/api/index');
   const arr = d.funcs || d.items || [];
-  const names = [], codes = [], ords = [], lower = [], count = new Map(), byName = new Map();
+  const zones = d.zones || [];
+  const zoneById = new Map(zones.map(z => [z.id, z]));
+  const names = [], codes = [], zidxs = [], fnos = [], verifies = [], ords = [], lower = [], count = new Map(), byName = new Map();
   let nBase = 0;
   for (let i = 0; i < arr.length; i++) {
-    const [n, c] = arr[i];
+    const row = arr[i];
+    const n = row[0], c = row[1], zi = row.length > 2 ? row[2] : 7, fno = row.length > 3 ? row[3] : null, vc = row.length > 4 ? row[4] : '';
     if (c !== 'n') nBase = i + 1;
-    names.push(n); codes.push(c); lower.push(n.toLowerCase());
+    names.push(n); codes.push(c); zidxs.push(zi); fnos.push(fno); verifies.push(vc); lower.push(n.toLowerCase());
     const k = count.get(n) || 0; ords.push(k); count.set(n, k + 1);
     if (!byName.has(n)) byName.set(n, []);
     byName.get(n).push(i);
   }
-  IDX = { version: d.version, names, codes, ords, lower, count, byName, newSig: d.new_sig || '', nBase };
+  IDX = { version: d.version, names, codes, zidxs, fnos, verifies, zones, zoneById, ords, lower, count, byName, newSig: d.new_sig || '', nBase };
+  renderWsModeBar();
+  renderSearchZoneBar();
+  renderZones();
   loadQuickSymbols();
+}
+function zoneOfIdx(i) {
+  if (!IDX || !IDX.zones || !IDX.zones.length) return null;
+  return IDX.zones[IDX.zidxs[i]] || null;
+}
+function funcAllowedByWorkspace(i) {
+  const z = zoneOfIdx(i);
+  if (!z) return true;
+  if (wsMode === 'story') return z.id === 'story';
+  if (wsMode === 'all') return true;
+  if (!includeStory && z.id === 'story') return false;
+  if (!includeTools && z.id === 'tools') return false;
+  return true;
+}
+function setWsMode(mode) {
+  wsMode = mode;
+  store.set('wsMode', wsMode);
+  if (mode === 'story') {
+    activeZone = 'story';
+    store.set('activeZone', activeZone);
+    patchFilter = 'story';
+    store.set('patchFilter', patchFilter);
+  } else {
+    if (activeZone === 'story') { activeZone = ''; store.set('activeZone', ''); }
+    if (patchFilter === 'story') { patchFilter = 'all'; store.set('patchFilter', 'all'); }
+  }
+  renderWsModeBar();
+  renderSearchZoneBar();
+  renderZones();
+  renderPatches();
+  doSearch();
+  if (activePane === 'browse') renderTree();
+  updateStatusBar();
+}
+function renderWsModeBar() {
+  document.querySelectorAll('#wsModeBar button').forEach(b => b.classList.toggle('on', b.dataset.wsmode === wsMode));
+  if ($('btnNew')) $('btnNew').textContent = wsMode === 'story' ? '新建剧情补丁' : '新建补丁';
+}
+function renderSearchZoneBar() {
+  const bar = $('searchZoneBar');
+  if (!bar) return;
+  if (wsMode === 'story') {
+    bar.innerHTML = '<span>视角：</span><span class="zchip on" data-zact="core" title="点击切回核心模式">📖 仅剧情脚本（点此回核心）</span>';
+    return;
+  }
+  if (wsMode === 'all') {
+    bar.innerHTML = '<span>视角：</span><span class="zchip on" data-zact="core" title="点击切回核心模式（排除剧情与工具）">🌐 全库 10 分区</span>';
+    return;
+  }
+  bar.innerHTML =
+    '<span>筛选：</span>' +
+    '<span class="zchip ' + (includeStory ? 'on' : 'off') + '" data-zact="toggle_story" title="点击切换是否在搜索中包含剧情脚本">📖 剧情</span>' +
+    '<span class="zchip ' + (includeTools ? 'on' : 'off') + '" data-zact="toggle_tools" title="点击切换是否在搜索中包含调试工具">🔧 调试工具</span>';
 }
 async function loadQuickSymbols() {
   try {
@@ -771,13 +935,23 @@ async function loadQuickSymbols() {
     }
   } catch {}
 }
-function flagTags(i) {
-  const n = IDX.names[i], c = IDX.codes[i];
+function flagTags(i, opts) {
+  opts = opts || {};
+  const n = IDX.names[i], c = IDX.codes[i], vc = IDX.verifies ? IDX.verifies[i] : '';
   let t = '';
   if (IDX.ords[i] || IDX.count.get(n) > 1) t += '<span class="tag">#' + (IDX.ords[i] + 1) + '</span>';
+  if (!opts.hideZone) {
+    const z = zoneOfIdx(i);
+    if (z && (wsMode !== 'story' || z.id !== 'story')) {
+      t += '<span class="tag" title="工程分区：' + esc(z.label) + '">' + z.icon + '</span>';
+    }
+  }
   if (c === 's') t += '<span class="tag stub">无法反编译</span>';
-  else if (c === 'd') t += '<span class="tag stub" title="原样重编译后与原版不一致">未验证</span>';
+  else if (c === 'd') t += '<span class="tag stub" title="原样重编译后与原版不一致">差异</span>';
   else if (c === 'f') t += '<span class="tag stub" title="含暂不支持的写法">暂不支持</span>';
+  if (vc === 'v') t += '<span class="tag vok" title="已完成重构及行为验证">✓已验</span>';
+  else if (vc === 'p') t += '<span class="tag vprog" title="重构/验证进行中">⋯验证中</span>';
+  else if (vc === 'r') t += '<span class="tag vrechk" title="源码或补丁已变化，需重新验证">⚠需复验</span>';
   if (c === 'n') return t + '<span class="tag mod" title="新函数补丁里的函数">新函数</span>';
   const k = patchKind[n + '#' + IDX.ords[i]];
   if (k === 'comment') t += '<span class="tag rtok">注释</span>';
@@ -786,15 +960,19 @@ function flagTags(i) {
   else if (k) t += '<span class="tag mod">补丁</span>';
   return t;
 }
-function nameSearch(terms, limit) {
+function nameSearch(terms, limit, opts) {
+  opts = opts || {};
   const ts = terms.map(t => t.replace(/@|\./g, '::'));
   const res = [];
+  let hiddenExcluded = 0;
   const L = IDX.lower;
   for (let i = 0; i < L.length; i++) {
     const l = L[i];
     let ok = true;
     for (const t of ts) if (!l.includes(t)) { ok = false; break; }
     if (!ok) continue;
+    const allowed = opts.ignoreZone ? true : funcAllowedByWorkspace(i);
+    if (!allowed) { hiddenExcluded++; continue; }
     const k = l.lastIndexOf('::'), tail = k < 0 ? l : l.slice(k + 2);
     let s = 3;
     if (ts.length === 1) {
@@ -803,10 +981,12 @@ function nameSearch(terms, limit) {
       else if (tail.startsWith(t)) s = 1;
       else if (tail.includes(t)) s = 2;
     }
-    res.push([s, l.length, i]);
+    const z = zoneOfIdx(i);
+    const deprioritize = (opts.ignoreZone && z && (z.id === 'story' || z.id === 'tools')) ? 1 : 0;
+    res.push([deprioritize, s, l.length, i]);
   }
-  res.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-  return { total: res.length, ids: res.slice(0, limit).map(x => x[2]) };
+  res.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]);
+  return { total: res.length, ids: res.slice(0, limit).map(x => x[3]), hiddenExcluded };
 }
 
 let scope = store.get('scope', 'all');
@@ -818,24 +998,33 @@ async function doSearch() {
   if (!q) { box.innerHTML = hintHTML(); return; }
   const terms = splitTerms(q), lterms = terms.map(t => t.toLowerCase());
   const seq = ++searchSeq;
-  let nameHtml = '';
+  let nameHtml = '', hiddenName = 0;
   if (scope !== 'code') {
     const nr = nameSearch(lterms, scope === 'name' ? 200 : 40);
+    hiddenName = nr.hiddenExcluded || 0;
     if (nr.total) {
       nameHtml = '<div class="group">函数名匹配 ' + fmt(nr.total) + (nr.total > nr.ids.length ? '（显示前 ' + nr.ids.length + '）' : '') + '</div>' +
         nr.ids.map(i => '<div class="item" data-id="' + i + '"><div class="nm">' + nameHTML(IDX.names[i], terms) + flagTags(i) + '</div></div>').join('');
     }
   }
+  const hiddenTip = hiddenName ? '<div class="empty-note">另在已排除的剧情/工具分区中有 ' + fmt(hiddenName) + ' 个同名项（点上方「📖 剧情 / 🔧 调试工具」或切「🌐 全库」可包含）。</div>' : '';
   if (scope === 'name') {
-    box.innerHTML = nameHtml || '<div class="hint">没有匹配的函数名。可以点「全部」或「代码」搜函数体里的内容。</div>';
+    box.innerHTML = (nameHtml || '<div class="hint">当前分区视角下没有匹配的函数名。可以点「全部」或「代码」搜函数体，或放开分区过滤。</div>') + hiddenTip;
     markActive(); return;
   }
   if (q.length < 2 && terms.every(t => t.length < 2)) {
-    box.innerHTML = nameHtml + '<div class="hint">代码搜索请至少输入 2 个字符。</div>';
+    box.innerHTML = nameHtml + '<div class="hint">代码搜索请至少输入 2 个字符。</div>' + hiddenTip;
     markActive(); return;
   }
   box.innerHTML = nameHtml + '<div class="group">代码内容（搜索中…）</div>';
-  const r = await get('/api/find?q=' + encodeURIComponent(q));
+  const qp = new URLSearchParams({ q });
+  if (wsMode === 'story') qp.set('zone', 'story');
+  else if (wsMode === 'all') { qp.set('include_story', '1'); qp.set('include_tools', '1'); }
+  else {
+    if (includeStory) qp.set('include_story', '1');
+    if (includeTools) qp.set('include_tools', '1');
+  }
+  const r = await get('/api/find?' + qp.toString());
   if (seq !== searchSeq) return;
   const found = r.results || r.items || [];
   let codeHtml = '';
@@ -850,15 +1039,92 @@ async function doSearch() {
       return '<div class="item" data-id="' + idx + '"><div class="nm">' + nameHTML(it.name, terms) + flagTags(idx) + '</div>' + hits + more + '</div>';
     }).join('');
   } else if (!nameHtml) {
-    codeHtml = '<div class="hint">没有找到包含「' + esc(q) + '」的函数名或代码。</div>';
+    codeHtml = '<div class="hint">当前分区视角下没有找到包含「' + esc(q) + '」的函数名或代码。</div>';
   }
-  box.innerHTML = nameHtml + codeHtml;
+  box.innerHTML = nameHtml + codeHtml + hiddenTip;
   markActive();
 }
 function hintHTML() {
-  return '<div class="hint">试试搜一个熟悉的词，点一下即可搜索：<br>' +
-    '<code>g_battleContext</code> <code>g_enemy</code> <code>RWideHpSetup</code> <code>BadConditionType</code> <code>IsExist Weaker</code> <code>tt[8331]</code>' +
-    '<br><br>小技巧：在代码里按 <kbd>Shift+F12</kbd> 可直接在这里查该符号的全部引用！</div>';
+  if (wsMode === 'story') {
+    return '<div class="hint"><b>📖 剧情工程模式</b>：搜索与浏览仅聚焦剧情脚本，修改独立保存到 <code>patches\\story\\</code>，可在补丁栏点「检查剧情」单独编译检查。<br><br>试试搜：<code>玛吉科</code> <code>芭丝瓦尔德</code> <code>长田君</code> <code>t２３０</code></div>';
+  }
+  return '<div class="hint">默认搜索已自动排除「📖 剧情脚本」与「🔧 调试工具」（上方可一键开启）。试试搜：<br>' +
+    '<code>g_battleContext</code> <code>g_enemy</code> <code>RWideHpSetup</code> <code>RApClearUsed</code> <code>BadConditionType</code> <code>tt[8331]</code>' +
+    '<br><br>小技巧：在代码里按 <kbd>F12</kbd> / <kbd>Ctrl+点击</kbd> 可无障碍跨分区跳转，按 <kbd>Shift+F12</kbd> 查找全部引用！</div>';
+}
+
+// ------------------------------------------------------------------ workspace zones pane
+function renderZones() {
+  const box = $('zoneList'), prog = $('zoneProg');
+  if (!IDX || !IDX.zones || !box) return;
+  const vs = STATUS && STATUS.verified_summary;
+  if (prog) {
+    const dv = vs ? vs.diff_verified : 0;
+    const dt = vs ? vs.diff_total : IDX.zones.reduce((a, z) => a + (z.diff || 0), 0);
+    const tv = vs ? vs.verified : IDX.zones.reduce((a, z) => a + (z.verified || 0), 0);
+    const tr = vs ? vs.recheck : 0;
+    const pct = dt ? Math.min(100, Math.round(dv * 1000 / dt) / 10) : 0;
+    prog.innerHTML = '重构与行为验证：差异已验 <b>' + dv + '</b> / ' + dt + '（总计已验 ' + tv + (tr ? ' · <span style="color:var(--warn)">' + tr + ' 需复验</span>' : '') + '）' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div>';
+  }
+  if (!activeZone || !IDX.zoneById.has(activeZone)) {
+    $('zoneTitle').textContent = '工程分区（10 类）';
+    $('btnZoneBack').style.display = 'none';
+    $('zoneSubFilter').style.display = 'none';
+    $('zq').style.display = 'none';
+    box.innerHTML = IDX.zones.map(z => {
+      const meta =
+        (z.verified ? '<span class="zver" title="已行为验证">' + z.verified + ' 验</span>' : '') +
+        (z.diff ? '<span class="zdiff" title="真实往返差异函数">' + z.diff + ' 差</span>' : '') +
+        (z.patched ? '<span class="tag mod" style="margin:0">' + z.patched + ' 补</span>' : '') +
+        '<span>' + fmt(z.total) + '</span>';
+      return '<div class="zone-row" data-zid="' + esc(z.id) + '" title="' + esc(z.desc || '') + '">' +
+        '<span class="zico">' + z.icon + '</span><span class="zname">' + esc(z.label) + '</span>' +
+        '<span class="zmeta">' + meta + '</span></div>';
+    }).join('');
+    return;
+  }
+  const z = IDX.zoneById.get(activeZone);
+  $('zoneTitle').textContent = z.icon + ' ' + z.label + '（' + fmt(z.total) + '）';
+  $('btnZoneBack').style.display = '';
+  $('zoneSubFilter').style.display = '';
+  $('zq').style.display = '';
+  document.querySelectorAll('#zoneSubFilter button').forEach(b => b.classList.toggle('on', b.dataset.zf === zoneSubFilter));
+  const zi = IDX.zones.indexOf(z);
+  const f = $('zq').value.trim().toLowerCase();
+  const groups = new Map();
+  let matched = 0;
+  for (let i = 0; i < IDX.names.length; i++) {
+    if (IDX.zidxs[i] !== zi) continue;
+    const c = IDX.codes[i], vc = IDX.verifies[i], n = IDX.names[i];
+    if (zoneSubFilter === 'diff' && c !== 'd') continue;
+    if (zoneSubFilter === 'todo_diff' && (c !== 'd' || vc === 'v')) continue;
+    if (zoneSubFilter === 'verified' && vc !== 'v') continue;
+    if (zoneSubFilter === 'patched' && c !== 'n' && !patchKind[n + '#' + IDX.ords[i]]) continue;
+    if (f && !IDX.lower[i].includes(f)) continue;
+    matched++;
+    const k = n.lastIndexOf('::');
+    const g = k < 0 ? '全局函数' : n.slice(0, k);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(i);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === '全局函数' ? -1 : b === '全局函数' ? 1 : a.localeCompare(b)));
+  let html = '<div class="group">命中 ' + fmt(matched) + ' 个函数</div>';
+  for (const g of keys.slice(0, 600)) {
+    const mems = groups.get(g);
+    const ck = activeZone + '|' + g;
+    const open = f || zoneSubFilter !== 'all' ? (keys.length <= 25 || openZoneClasses.has(ck)) : (keys.length <= 12 || openZoneClasses.has(ck));
+    html += '<div class="tree-cls" data-zcls="' + esc(ck) + '"><span class="tw">' + (open ? '▾' : '▸') + '</span><span>' +
+      highlight(g, f ? [f] : []) + '</span><span class="c">' + mems.length + '</span></div>';
+    if (open) {
+      const lim = mems.slice(0, 300);
+      html += lim.map(i => '<div class="item tree-mem" data-id="' + i + '"><div class="nm">' +
+        highlight(splitName(IDX.names[i])[1], f ? [f] : []) + flagTags(i, { hideZone: true }) + '</div></div>').join('');
+      if (mems.length > lim.length) html += '<div class="empty-note tree-mem">还有 ' + (mems.length - lim.length) + ' 个，请筛选。</div>';
+    }
+  }
+  box.innerHTML = matched ? html : '<div class="hint">当前筛选条件下没有函数。</div>';
+  markActive();
 }
 
 // ------------------------------------------------------------------ browse tree
@@ -868,6 +1134,7 @@ function renderTree() {
   const f = $('bq').value.trim().toLowerCase();
   const groups = new Map();
   for (let i = 0; i < IDX.names.length; i++) {
+    if (!funcAllowedByWorkspace(i)) continue;
     const n = IDX.names[i];
     if (f && !IDX.lower[i].includes(f)) continue;
     const k = n.lastIndexOf('::');
@@ -899,19 +1166,31 @@ function renderPatches() {
   const s = STATUS;
   if (!s) return;
   $('nPatches').textContent = s.patches.length ? s.patches.length : '';
-  $('patches').innerHTML = s.patches.length ? '<div class="group">' + (s.read_only ? '已保存的注释' : 'patches 目录') + '</div>' + s.patches.map(p => {
+  document.querySelectorAll('#patchBar button[data-pf]').forEach(b => b.classList.toggle('on', b.dataset.pf === patchFilter));
+  const list = s.patches.filter(p => {
+    if (patchFilter === 'story') return p.zone === 'story';
+    if (patchFilter === 'core') return p.zone !== 'story';
+    return true;
+  });
+  const head = patchFilter === 'story' ? '📖 剧情补丁（patches\\story\\）' :
+    patchFilter === 'core' ? '核心分区补丁' : (s.read_only ? '已保存的注释' : '全部补丁（构建时自动合并）');
+  $('patches').innerHTML = list.length ? '<div class="group">' + head + '（' + list.length + '）</div>' + list.map(p => {
     const ids = IDX && IDX.byName.get(p.name);
     const mOrd = /__(\d+)\.jaf$/.exec(p.file || '');
     const ord = p.ord !== undefined ? p.ord : (mOrd ? Number(mOrd[1]) : 0);
     const targetId = ids ? (ids[ord] !== undefined ? ids[ord] : ids[0]) : null;
     const k = p.kind;
-    return '<div class="item" data-name="' + esc(p.name) + '"' + (targetId !== null ? ' data-id="' + targetId + '"' : '') + '><div class="nm">' +
+    const zObj = IDX && IDX.zoneById && IDX.zoneById.get(p.zone);
+    return '<div class="item" title="patches\\' + esc((p.file || '').replace(/\//g, '\\')) + '" data-name="' + esc(p.name) + '"' + (targetId !== null ? ' data-id="' + targetId + '"' : '') + '><div class="nm">' +
       nameHTML(p.name, []) + (ord > 0 ? '<span class="tag">#' + (ord + 1) + '</span>' : '') +
+      (zObj ? '<span class="tag" title="' + esc(zObj.label) + '">' + zObj.icon + '</span>' : '') +
       (k === 'comment' ? '<span class="tag rtok">注释</span>' : k === 'stale' ? '<span class="tag bad">注释已过期</span>' :
         k === 'conflict' ? '<span class="tag bad">基底冲突</span>' :
         k === 'new' ? '<span class="tag mod">新函数</span>' : '<span class="tag mod">补丁</span>') +
       (!s.read_only && (s.pending.includes(p.file) || s.pending.includes(p.name)) ? '<span class="tag stub">未部署</span>' : '') + '</div></div>';
-  }).join('') : '<div class="hint">' + (s.read_only ? '还没有保存注释。打开函数添加 // 或 /* */ 注释后点「保存注释」即可（不改动游戏代码）。' : '还没有补丁。打开函数修改后「保存补丁」即可；写新函数用右上角「新建函数」。') + '</div>';
+  }).join('') : '<div class="hint">' + (patchFilter === 'story'
+    ? '当前还没有剧情补丁。打开剧情脚本并保存后，将独立存放到 <code>patches\\story\\</code> 目录。'
+    : (s.read_only ? '还没有保存注释。打开函数添加 // 或 /* */ 注释后点「保存注释」即可（不改动游戏代码）。' : '还没有补丁。打开函数修改后「保存补丁」即可；写新函数用右上角「新建补丁」。')) + '</div>';
   markActive();
 }
 function pushRecent(f) {
@@ -1148,9 +1427,12 @@ function gotoLine(line, terms, ch) {
 
 function updateStatusBar() {
   if (STATUS) {
-    $('sbMode').textContent = STATUS.read_only ? '● 只读浏览模式' : '✎ 安全可编辑模式';
+    const m = STATUS.read_only ? '● 只读浏览模式' : '✎ 安全可编辑模式';
+    const w = wsMode === 'story' ? ' · 📖 剧情工程' : wsMode === 'all' ? ' · 🌐 全库' : ' · 🧭 核心';
+    $('sbMode').textContent = m + w;
   }
-  $('sbFile').textContent = cur ? (cur.file ? cur.file : (cur.is_new ? '新函数补丁' : '')) : '';
+  const zText = cur && cur.zone_label ? (cur.zone_icon + ' ' + cur.zone_label + ' · ') : '';
+  $('sbFile').textContent = cur ? (zText + (cur.file ? cur.file : (cur.is_new ? '新函数补丁' : ''))) : '';
   if (editor) {
     const c = editor.getCursor();
     $('sbPos').textContent = '行 ' + (c.line + 1) + ', 列 ' + (c.ch + 1);
@@ -1162,15 +1444,22 @@ function updateStatusBar() {
 
 function updateButtons() {
   const has = !!cur;
+  const blocked = busy || !!(STATUS && STATUS.stale);
+  const oldTab = !!(cur && STATUS && cur.version && cur.version !== STATUS.version);
   const isConflict = !!(cur && cur.patched && cur.kind === 'conflict');
-  $('btnCheck').disabled = !has || busy;
-  if ($('btnCheckAll')) $('btnCheckAll').disabled = busy;
-  $('btnSave').disabled = !has || busy || (!isDirty() && !isConflict);
-  $('btnRevert').disabled = !has || busy || !(cur && (cur.patched || isDirty()));
+  $('btnCheck').disabled = !has || blocked || oldTab;
+  if ($('btnCheckAll')) $('btnCheckAll').disabled = blocked || oldTab;
+  if ($('btnCheckStory')) $('btnCheckStory').disabled = blocked;
+  $('btnSave').disabled = !has || blocked || oldTab || (!isDirty() && !isConflict);
+  $('btnRevert').disabled = !has || blocked || oldTab || !(cur && (cur.patched || isDirty()));
   $('btnOutline').disabled = !has; $('btnJam').disabled = !has;
   $('btnDiff').disabled = !has || !!(cur && cur.is_new);
-  $('btnBuild').disabled = busy; $('btnDeploy').disabled = busy; $('btnRefresh').disabled = busy;
-  if ($('btnWriteback')) $('btnWriteback').disabled = busy || !(STATUS && STATUS.out_jam_exists);
+  if ($('btnVerify')) $('btnVerify').disabled = !has || blocked || oldTab || !!(cur && cur.is_new);
+  const conflicts = !!(STATUS && STATUS.conflicts && STATUS.conflicts.length);
+  $('btnBuild').disabled = blocked || conflicts;
+  $('btnDeploy').disabled = blocked || conflicts || !(STATUS && STATUS.build_time);
+  $('btnRefresh').disabled = busy;
+  if ($('btnWriteback')) $('btnWriteback').disabled = blocked || conflicts || !(STATUS && STATUS.out_jam_exists);
   $('progress').classList.toggle('on', busy);
   if (STATUS) {
     $('btnSave').textContent = STATUS.read_only ? '保存注释' : (isConflict ? '确认解决冲突并保存' : '保存补丁');
@@ -1178,8 +1467,14 @@ function updateButtons() {
   if (!cur) { $('fname').innerHTML = '<span class="none">未打开函数</span>'; return; }
   const [c, n] = splitName(cur.name);
   let tags = '';
+  if (oldTab) tags += '<span class="tag bad">旧工程，请保留草稿并重新打开</span>';
+  if (cur.zone && cur.zone_label) {
+    tags += '<span class="tag zone" data-jumpzone="' + esc(cur.zone) + '" title="点击在左侧「分区」定位该工程分区">' +
+      (cur.zone_icon || '') + ' ' + esc(cur.zone_label) + '</span>';
+  }
+  if (cur.func_no != null) tags += '<span class="tag">FUNC ' + cur.func_no + '</span>';
   if (cur.is_new) {
-    tags += cur.patched ? '<span class="tag mod" title="patches\\' + esc(cur.file || '') + '">新函数补丁</span>'
+    tags += cur.patched ? '<span class="tag mod" title="patches\\' + esc((cur.file || '').replace(/\//g, '\\')) + '">新函数补丁</span>'
       : '<span class="tag stub">新函数（未保存）</span>';
     if (isDirty() && cur.patched) tags += '<span class="tag">未保存</span>';
     $('fname').innerHTML = (c ? '<span class="cls">' + esc(c) + '</span>' : '') + '<span class="fn">' + esc(n) + '</span>' + tags;
@@ -1189,10 +1484,14 @@ function updateButtons() {
   if (cur.rt === 'ok') tags += '<span class="tag rtok" title="原样重编译后与原版代码等价">往返通过</span>';
   else if (cur.rt === 'diff') tags += '<span class="tag stub" title="原样重编译后与原版代码不一致">往返未通过</span>';
   else if (cur.rt) tags += '<span class="tag stub" title="含编译器暂不支持的写法">暂不支持</span>';
+  const vnote = cur.verify_record && cur.verify_record.note ? ('：' + cur.verify_record.note + '（' + (cur.verify_record.updated_at || '') + '）') : '';
+  if (cur.verify_status === 'verified') tags += '<span class="tag vok" title="已完成重构及行为验证' + esc(vnote) + '">✓ 已行为验证</span>';
+  else if (cur.verify_status === 'in_progress') tags += '<span class="tag vprog" title="重构/验证进行中' + esc(vnote) + '">⏳ 验证中</span>';
+  else if (cur.verify_status === 'recheck') tags += '<span class="tag vrechk" title="源码或补丁已变化，建议复验' + esc(vnote) + '">⚠ 代码已变·需复验</span>';
   if (cur.patched && cur.kind === 'comment') tags += '<span class="tag rtok">注释补丁</span>';
   else if (cur.patched && cur.kind === 'stale') tags += '<span class="tag bad">注释已过期</span>';
   else if (cur.patched && cur.kind === 'conflict') tags += '<span class="tag bad">基底冲突</span>';
-  else if (cur.patched) tags += '<span class="tag mod">已有补丁</span>';
+  else if (cur.patched) tags += '<span class="tag mod" title="' + esc(cur.patch_file ? ('patches\\' + cur.patch_file.replace(/\//g, '\\')) : '') + '">已有补丁</span>';
   if (isDirty()) tags += '<span class="tag">未保存</span>';
   if (cur.twin) tags += '<span class="tag" title="同名同参成对方法（如 const / 非 const），支持定向编辑">同名成对 #' + (cur.sig_ord + 1) + '</span>';
   else if (cur.dup) tags += '<span class="tag">同名 #' + (cur.ord + 1) + '</span>';
@@ -1561,11 +1860,17 @@ function getCommands() {
     { label: '标签：关闭其他标签页', meta: '标签', run: () => closeOtherTabs() },
     { label: '导航：后退到上一处', meta: 'Alt+←', run: () => navGo(-1) },
     { label: '导航：前进到下一处', meta: 'Alt+→', run: () => navGo(1) },
+    { label: '分区：打开工程分区目录树（10 大分区）', meta: '分区', run: () => { activeZone = ''; store.set('activeZone', ''); showPane('zones'); } },
+    { label: '分区：切换到核心开发模式（排除剧情与工具）', meta: '视角', run: () => setWsMode('core') },
+    { label: '分区：单独打开剧情工程（📖 剧情脚本）', meta: '剧情', run: () => { setWsMode('story'); showPane('zones'); } },
+    { label: '分区：切换到全库 10 分区模式', meta: '视角', run: () => setWsMode('all') },
+    { label: '验证：登记当前函数的重构与行为验证状态', meta: '台账', run: () => openVerifyDialog() },
     { label: '工程：刷新工程（从当前 Rance10.ain 重新反编译）', meta: '工程', run: () => refreshProject() },
   ];
   if (!ro) {
     cmds.splice(2, 0,
       { label: '构建：一键联动检查全部补丁', meta: '校验', run: () => checkAll() },
+      { label: '剧情：独立检查剧情分区补丁（patches/story/）', meta: '校验', run: () => checkAll('story') },
       { label: '构建：应用全部补丁并执行 VM 安全门校验', meta: '构建', run: () => build() },
       { label: '部署：备份并部署至游戏目录 Rance10.ain', meta: '部署', run: () => deploy() },
       { label: '闭环：写回 out.jam（含确定性重建与补丁归档）', meta: '写回', run: () => writebackOutjam() },
@@ -1648,11 +1953,13 @@ function updatePalette() {
       });
       if (IDX) {
         const terms = splitTerms(q);
-        const nr = nameSearch(terms, 50);
+        const nr = nameSearch(terms, 50, { ignoreZone: true });
         nr.ids.forEach(id => {
           const nm = IDX.names[id];
           const ord = IDX.ords[id];
-          palItems.push({ kind: 'func', label: nm + (ord ? ' #' + (ord + 1) : ''), meta: '函数', action: () => openFunc(id) });
+          const z = zoneOfIdx(id);
+          const meta = z ? (z.icon + ' ' + z.label) : '函数';
+          palItems.push({ kind: 'func', label: nm + (ord ? ' #' + (ord + 1) : ''), meta, action: () => openFunc(id) });
         });
       }
     }
@@ -1880,12 +2187,13 @@ async function withBusy(label, fn) {
   busy = false; updateButtons(); refreshStatus();
 }
 function reqOf(extra) {
-  const b = { id: cur.id };
-  if (cur.is_new) { b.new = true; if (cur.file) b.file = cur.file; }
+  const b = { id: cur.id, version: cur.version };
+  if (cur.is_new) { b.new = true; if (cur.file) b.file = cur.file; if (cur.zone) b.new_zone = cur.zone; }
   return Object.assign(b, extra || {});
 }
 async function newFunc() {
-  const f = await get('/api/function?id=new');
+  const zq = wsMode === 'story' ? '&zone=story' : '';
+  const f = await get('/api/function?id=new' + zq);
   if (f.error) { setOut(f.error, 'bad'); return; }
   if (activeTabKey) syncActiveTabDraft();
   const key = tabKeyOf(f);
@@ -1894,7 +2202,7 @@ async function newFunc() {
     cur: f, saved: '', draft: f.source, scrollTop: 0, cursor: { line: 0, ch: 0 },
   });
   activateTab(key);
-  setOut('新函数：写好后「检查」（Ctrl+Enter），再「保存补丁」（Ctrl+S）。', '', { quiet: true });
+  setOut((wsMode === 'story' ? '新剧情函数（将保存到 patches\\story\\）' : '新函数') + '：写好后「检查」（Ctrl+Enter），再「保存补丁」（Ctrl+S）。', '', { quiet: true });
   if (editor) { const ln = editor.lineCount(); editor.setCursor({ line: Math.max(0, ln - 4), ch: 0 }); editor.focus(); }
 }
 async function check() {
@@ -1907,14 +2215,50 @@ async function check() {
     else switchDrawerTab('out');
   });
 }
-async function checkAll() {
-  await withBusy('正在联动检查全部补丁', async () => {
+async function checkAll(zoneOverride) {
+  const z = typeof zoneOverride === 'string' ? zoneOverride : '';
+  const lbl = z === 'story' ? '正在独立检查剧情分区补丁' : '正在联动检查全部补丁';
+  await withBusy(lbl, async () => {
     const body = cur ? reqOf({ source: getText() }) : {};
+    if (z) body.zone = z;
     const r = await post('/api/check_all', body);
     setOut(r.output, r.ok ? 'ok' : 'bad', { open: true });
     applyDiagnostics(r.ok ? [] : (r.diagnostics || []), r.ok ? '' : r.output);
     if (!r.ok && r.diagnostics && r.diagnostics.length) switchDrawerTab('prob');
     else switchDrawerTab('out');
+  });
+}
+function openVerifyDialog() {
+  if (!cur || cur.is_new) return;
+  $('verifyMeta').textContent = cur.name + (cur.func_no != null ? ('  (FUNC ' + cur.func_no + ')') : '') +
+    (cur.zone_label ? ('  [' + cur.zone_icon + ' ' + cur.zone_label + ']') : '');
+  const curSt = cur.verify_status === 'in_progress' ? 'in_progress' : 'verified';
+  document.querySelectorAll('#verifyDlg input[name="vstat"]').forEach(r => { r.checked = r.value === curSt; });
+  $('verifyNote').value = (cur.verify_record && cur.verify_record.note) || '';
+  $('verifyMask').classList.add('on');
+  $('verifyNote').focus();
+}
+function closeVerifyDialog() {
+  $('verifyMask').classList.remove('on');
+  if (editor) editor.focus();
+}
+async function saveVerifyDialog() {
+  if (!cur || cur.is_new) return;
+  const checked = document.querySelector('#verifyDlg input[name="vstat"]:checked');
+  const status = checked ? checked.value : 'verified';
+  const note = $('verifyNote').value;
+  closeVerifyDialog();
+  await withBusy('正在保存验证记录', async () => {
+    const r = await post('/api/verify', reqOf({ status, note }));
+    if (r.ok) {
+      cur.verify_status = r.verify_status || '';
+      cur.verify_record = r.verify_record || null;
+      fcache.set(cur.id, cur);
+      await loadIndex();
+      doSearch();
+      if (activePane === 'browse') renderTree();
+    }
+    setOut(r.output, r.ok ? 'ok' : 'bad');
   });
 }
 async function save() {
@@ -1926,7 +2270,7 @@ async function save() {
   }
   await withBusy('正在保存', async () => {
     const text = getText();
-    const r = await post('/api/save', reqOf({ source: text }));
+    const r = await post('/api/save', reqOf({ source: text, resolve_conflict: isConflict }));
     if (r.ok) {
       saved = text; cur.patched = r.patched; cur.kind = r.kind; cur.source = text;
       if (cur.is_new) { cur.id = r.id; cur.name = r.name; cur.file = r.file; }
@@ -1947,7 +2291,7 @@ async function revertNew() {
   if (!confirm(cur.patched ? '删除这个新函数补丁？（backup 目录会留副本）' : '放弃这个还没保存的新函数？')) return;
   await withBusy('正在删除', async () => {
     let msg = '已放弃。';
-    if (cur.patched) { const r = await post('/api/revert', reqOf()); msg = r.output; }
+    if (cur.patched) { const r = await post('/api/revert', reqOf()); if (!r.ok) return setOut(r.output, 'bad'); msg = r.output; }
     closeTab(activeTabKey, true);
     setOut(msg, 'ok');
   });
@@ -1958,7 +2302,7 @@ async function revert() {
   if (cur.is_new) return revertNew();
   if (!confirm(cur.patched ? '删除这个函数的补丁，恢复为原始源码？' : '放弃未保存的修改？')) return;
   await withBusy('正在还原', async () => {
-    if (cur.patched) await post('/api/revert', { id: cur.id });
+    if (cur.patched) { const r = await post('/api/revert', reqOf()); if (!r.ok) return setOut(r.output, 'bad'); }
     fcache.delete(cur.id);
     const f = await get('/api/function?id=' + cur.id);
     fcache.set(f.id, f);
@@ -1969,7 +2313,7 @@ async function revert() {
   });
   afterPatchChange();
 }
-async function afterPatchChange() { await refreshStatus(); doSearch(); if (activePane === 'browse') renderTree(); }
+async function afterPatchChange() { await refreshStatus(); await loadIndex(); doSearch(); if (activePane === 'browse') renderTree(); }
 async function build() {
   if (anyTabDirty() && !confirm('有标签存在未保存的修改，不会进入构建。继续？')) return;
   await withBusy('正在构建（应用全部补丁）', async () => {
@@ -2036,7 +2380,7 @@ async function refreshStatus() {
   document.body.classList.toggle('readonly', ro);
   $('btnSave').textContent = ro ? '保存注释' : '保存补丁';
   patchKind = {};
-  s.patches.forEach(p => { patchKind[p.name + '#' + (p.ord || 0)] = p.kind; });
+  s.patches.forEach(p => { if (p.kind !== 'new') patchKind[p.name + '#' + (p.ord || 0)] = p.kind; });
   const chips = [];
   if (ro) chips.push('<span class="chip accent">只读浏览模式</span>');
   if (s.no_project) chips.push('<span class="chip warn">还没有工程，请点「刷新工程」</span>');
@@ -2045,7 +2389,13 @@ async function refreshStatus() {
     if (s.roundtrip) chips.push('<span class="chip ok" title="原样重编译后与原版等价">' + fmt(s.roundtrip.ok) + ' 往返通过</span>');
     if (s.stubs) chips.push('<span class="chip warn">' + fmt(s.stubs) + ' 无法反编译</span>');
   }
-  if (s.stale) chips.push('<span class="chip warn">AIN 已更新，建议刷新工程</span>');
+  if (s.stale && !s.no_project) chips.push('<span class="chip warn" title="' + esc(s.stale_reason || '') + '">基底不同步，请先刷新工程</span>');
+  else if (!s.no_project && !s.roundtrip) chips.push('<span class="chip warn">往返数据无效，请刷新工程</span>');
+  if (s.verified_summary && (s.verified_summary.verified || s.verified_summary.recheck)) {
+    const vs = s.verified_summary;
+    chips.push('<span class="chip ok" title="已完成重构及行为验证的差异函数 / 总差异函数">' +
+      '✓ 已验 ' + vs.diff_verified + '/' + vs.diff_total + (vs.recheck ? ' · ' + vs.recheck + ' 需复验' : '') + '</span>');
+  }
   const nComment = s.patches.filter(p => p.kind === 'comment').length;
   const nStale = s.patches.filter(p => p.kind === 'stale').length;
   const nConflict = s.patches.filter(p => p.kind === 'conflict').length;
@@ -2058,10 +2408,12 @@ async function refreshStatus() {
   if (nStale) chips.push('<span class="chip warn">' + nStale + ' 注释过期</span>');
   if (s.busy) chips.push('<span class="chip warn">任务中</span>');
   $('status').innerHTML = chips.join('');
+  updateButtons();
   updateStatusBar();
   if (IDX && !busy && ((s.version && Math.abs(s.version - IDX.version) > 0.001) || (s.new_sig || '') !== IDX.newSig)) {
     await loadIndex(); doSearch(); renderRecent(); if (activePane === 'browse') renderTree(); markActive();
   }
+  renderZones();
   renderPatches();
 }
 
@@ -2071,6 +2423,7 @@ function showPane(p) {
   activePane = p;
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.pane === p));
   document.querySelectorAll('aside .pane').forEach(el => el.classList.toggle('on', el.id === 'pane-' + p));
+  if (p === 'zones') renderZones();
   if (p === 'browse') renderTree();
   if (p === 'recent') renderRecent();
   if (p === 'patches') renderPatches();
@@ -2141,9 +2494,56 @@ $('symwrap').addEventListener('click', e => {
   if (row) openFunc(row.dataset.fid);
 });
 $('fname').addEventListener('click', e => {
+  const jz = e.target.closest('[data-jumpzone]');
+  if (jz) {
+    activeZone = jz.dataset.jumpzone;
+    store.set('activeZone', activeZone);
+    showPane('zones');
+    return;
+  }
   const clsEl = e.target.closest('.cls[data-sym]');
   if (clsEl) openSymbolInspector(clsEl.dataset.sym);
 });
+$('wsModeBar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-wsmode]');
+  if (b) setWsMode(b.dataset.wsmode);
+});
+$('searchZoneBar').addEventListener('click', e => {
+  const c = e.target.closest('[data-zact]');
+  if (!c) return;
+  const a = c.dataset.zact;
+  if (a === 'core') { setWsMode('core'); return; }
+  if (a === 'toggle_story') { includeStory = !includeStory; store.set('includeStory', includeStory); }
+  if (a === 'toggle_tools') { includeTools = !includeTools; store.set('includeTools', includeTools); }
+  renderSearchZoneBar();
+  doSearch();
+  if (activePane === 'browse') renderTree();
+});
+$('zoneList').addEventListener('click', e => {
+  const zr = e.target.closest('.zone-row');
+  if (zr) { activeZone = zr.dataset.zid; store.set('activeZone', activeZone); renderZones(); return; }
+  const zc = e.target.closest('[data-zcls]');
+  if (zc) { const k = zc.dataset.zcls; openZoneClasses.has(k) ? openZoneClasses.delete(k) : openZoneClasses.add(k); renderZones(); return; }
+  const it = e.target.closest('.item');
+  if (it && it.dataset.id) openFunc(it.dataset.id);
+});
+$('btnZoneBack').onclick = () => { activeZone = ''; store.set('activeZone', ''); $('zq').value = ''; renderZones(); };
+$('zoneSubFilter').addEventListener('click', e => {
+  const b = e.target.closest('button[data-zf]');
+  if (!b) return;
+  zoneSubFilter = b.dataset.zf; store.set('zoneSubFilter', zoneSubFilter); renderZones();
+});
+$('zq').addEventListener('input', debounce(renderZones, 140));
+$('patchBar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-pf]');
+  if (!b) return;
+  patchFilter = b.dataset.pf; store.set('patchFilter', patchFilter); renderPatches();
+});
+$('btnCheckStory').onclick = () => checkAll('story');
+$('btnVerify').onclick = openVerifyDialog;
+$('btnVerifyCancel').onclick = closeVerifyDialog;
+$('btnVerifySave').onclick = saveVerifyDialog;
+$('verifyMask').addEventListener('mousedown', e => { if (e.target === $('verifyMask')) closeVerifyDialog(); });
 $('tabbar').addEventListener('click', e => {
   const tabEl = e.target.closest('.tab');
   if (!tabEl) return;

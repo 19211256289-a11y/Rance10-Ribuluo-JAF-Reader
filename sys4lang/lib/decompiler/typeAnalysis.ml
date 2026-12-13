@@ -91,6 +91,12 @@ let remove_binop_cast (insn : Instructions.instruction) lhs rhs =
   | F_ADD | F_SUB | F_MUL | F_DIV | F_EQUALE | F_NOTE | F_LT | F_LTE | F_GT
   | F_GTE -> (
       match (lhs, rhs) with
+      | UnaryOp (PSEUDO_IMPLICIT_ITOF, a), UnaryOp (ITOF, _)
+        when Ain.ain.vers >= 11 && Poly.equal insn F_DIV ->
+          (* a / float(b): dropping both casts would produce integer DIV.
+             Keep the right cast and let codegen promote a after b, preserving
+             the original ITOF; SWAP; ITOF; SWAP; F_DIV sequence. *)
+          (a, rhs)
       | UnaryOp (ITOF, _), UnaryOp (ITOF, _) -> (lhs, rhs)
       | UnaryOp (ITOF, _), _ when Ain.ain.vers >= 11 ->
           (* The implicit conversion of the left operand is

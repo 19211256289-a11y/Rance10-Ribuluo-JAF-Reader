@@ -6,11 +6,12 @@ __pycache__/
 sys4lang/_build/
 sys4lang/.merlin
 
-# Local runtime state & game files (NEVER commit game assets)
+# Local runtime state, personal verification ledger & game files (NEVER commit game assets)
 jaf-editor/work/
 jaf-editor/patches/
 jaf-editor/build/
 jaf-editor/backup/
+jaf-editor/verified.json
 jaf-editor/bin/*.exe
 jaf-editor/bin/*.dll
 alice-tools-0.10.0/

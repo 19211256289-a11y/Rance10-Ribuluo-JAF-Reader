@@ -1496,6 +1496,9 @@ let apply ~base ~pje ~sources ~source_ordinals ~targets ~globals ~keep_crc
     Stdio.print_endline "type check: no errors";
     Stdlib.exit 0);
   if compare_mode then (
+    (* Optional identity for each comparison, including exact matches. Keep
+       the legacy DIFF/FAIL lines unchanged for command line consumers. *)
+    let report_index = Option.is_some (Sys.getenv "SYS4C_COMPARE_INDEX") in
     let nr_match = ref 0
     and nr_norm = ref 0
     and nr_rel = ref 0
@@ -1516,6 +1519,9 @@ let apply ~base ~pje ~sources ~source_ordinals ~targets ~globals ~keep_crc
             match decl with
             | Function fd -> (
                 let name = mangled_name fd in
+                if report_index then
+                  Stdio.printf "INDEX\t%d\t%s\n"
+                    (Option.value fd.index ~default:(-1)) name;
                 let start = ref (Ain.code_size base) in
                 let generate () =
                   start := Ain.code_size base;
